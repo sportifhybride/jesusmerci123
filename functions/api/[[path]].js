@@ -536,6 +536,8 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS app_records (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, v1 REAL NOT NULL, v2 REAL NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_app_records_user ON app_records(user_id)",
   "CREATE TABLE IF NOT EXISTS app_users (id INTEGER PRIMARY KEY AUTOINCREMENT, prenom TEXT, age INTEGER, sexe TEXT, poids REAL, taille REAL, objectif TEXT, niveau TEXT, lang TEXT, parent_ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)",
   "CREATE TABLE IF NOT EXISTS app_codes (code TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0, user_id INTEGER)",
   "CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)",
@@ -637,6 +639,34 @@ async function appProfile(request, env) {
   const n = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok FROM app_users WHERE id = ?').bind(u.id).first();
   return json({ ok: true, user: publicApp(n) });
 }
+async function appRecords(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const { results } = await env.DB.prepare('SELECT id, kind, label, v1, v2, day FROM app_records WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 300').bind(u.id).all();
+  return json({ records: results });
+}
+async function appRecordAdd(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const kind = b.kind === 'run' ? 'run' : (b.kind === 'lift' ? 'lift' : '');
+  const label = clean(b.label, 40), v1 = Number(b.v1), v2 = Number(b.v2);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : new Date().toISOString().slice(0, 10);
+  if (!kind || !label) throw new HttpError(400, 'Donnees invalides.');
+  if (kind === 'lift' && !(v1 > 0 && v1 <= 1000 && v2 >= 1 && v2 <= 30 && Number.isInteger(v2))) throw new HttpError(400, 'Charge ou repetitions invalides.');
+  if (kind === 'run' && !(v1 >= 100 && v1 <= 250000 && v2 >= 10 && v2 <= 864000)) throw new HttpError(400, 'Distance ou temps invalides.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_records WHERE user_id = ?').bind(u.id).first();
+  if ((n?.n || 0) >= 300) throw new HttpError(400, 'Limite de 300 records atteinte.');
+  const r = await env.DB.prepare('INSERT INTO app_records (user_id, kind, label, v1, v2, day) VALUES (?, ?, ?, ?, ?, ?)').bind(u.id, kind, label, v1, v2, day).run();
+  return json({ ok: true, id: r.meta.last_row_id });
+}
+async function appRecordDel(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  await env.DB.prepare('DELETE FROM app_records WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
+  return json({ ok: true });
+}
 async function adminAppCodes(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
@@ -678,11 +708,14 @@ export async function onRequest(context) {
     }
     if (method === 'GET' && path === '/me') return await me(request, env);
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
+    if (method === 'GET' && path === '/app/records') return await appRecords(request, env);
     if (method === 'GET' && path === '/reviews') return await publicReviews(env);
     if (method === 'POST') {
       if (path === '/app/login') return await appLogin(request, env);
       if (path === '/app/logout') return await appLogout(request, env);
       if (path === '/app/profile') return await appProfile(request, env);
+      if (path === '/app/record') return await appRecordAdd(request, env);
+      if (path === '/app/record-del') return await appRecordDel(request, env);
       if (path === '/admin/appcodes') return await adminAppCodes(request, env);
       if (path === '/admin/appcode-new') return await adminAppCodeNew(request, env);
       if (path === '/admin/appcode-revoke') return await adminAppCodeRevoke(request, env);
