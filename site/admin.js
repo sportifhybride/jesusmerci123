@@ -76,6 +76,45 @@
         +'<p>'+esc(r.comment)+'</p><button data-rv="'+r.id+'" data-act="publish">Publier</button><button data-rv="'+r.id+'" data-act="reject">Refuser</button><button data-rv="'+r.id+'" data-act="delete">Supprimer</button></div>';
     }).join('')||'<p class="muted">Aucun avis pour le moment.</p>';
   })}
+
+  /* ---- Suivi clients ---- */
+  var OBJ={force:'Force',muscle:'Prise de muscle',perte:'Perte de poids',course:'Course à pied',forme:'Forme'},NIV={debutant:'Débutant',intermediaire:'Intermédiaire',avance:'Avancé'};
+  function fd(d){return d?d.slice(8,10)+'/'+d.slice(5,7):'-'}
+  function r1(v){return Math.round((v||0)*10)/10}
+  function loadSuivi(){
+    $('suiviDetail').hidden=true;$('suiviList').hidden=false;
+    return call('/api/admin/app-users').then(function(d){
+      $('suiviList').innerHTML='<table class="orders-table" style="width:100%"><thead><tr><th>Prénom</th><th>Âge</th><th>Objectif</th><th>Dernière activité</th><th>Séances (30 j)</th><th>Repas (7 j)</th><th></th></tr></thead><tbody>'+(d.users.map(function(u){
+        if(u.share===false)return '<tr><td>'+esc(u.prenom)+'</td><td colspan="5" class="muted">Privé : la personne ne partage pas son suivi</td><td></td></tr>';
+        return '<tr><td><b>'+esc(u.prenom)+'</b></td><td>'+esc(u.age||'-')+'</td><td>'+esc(OBJ[u.objectif]||'-')+(u.niveau?' · '+esc(NIV[u.niveau]||''):'')+'</td><td>'+esc(fd(u.last_day))+'</td><td>'+u.n_workouts+'</td><td>'+u.n_meals+'</td><td><button data-su="'+u.id+'">Voir</button></td></tr>';
+      }).join('')||'<tr><td colspan="7" class="muted">Personne n\'a encore rempli son profil.</td></tr>')+'</tbody></table>';
+    });
+  }
+  function spark(pts){
+    if(pts.length<2)return '';var w=320,h=90,mn=Math.min.apply(null,pts),mx=Math.max.apply(null,pts),sp=(mx-mn)||1;
+    var d=pts.map(function(v,i){return (i?'L':'M')+(i*(w-8)/(pts.length-1)+4).toFixed(1)+' '+(h-8-(v-mn)/sp*(h-16)).toFixed(1)}).join(' ');
+    return '<svg viewBox="0 0 '+w+' '+h+'" width="320" height="90"><path d="'+d+'" fill="none" stroke="#35ff84" stroke-width="2"/></svg>';
+  }
+  function showSuivi(id){
+    call('/api/admin/app-user',{id:id}).then(function(d){
+      var el=$('suiviDetail'),u=d.user;$('suiviList').hidden=true;el.hidden=false;
+      if(d.private){el.innerHTML='<button id="suBack">← Retour</button><h3>'+esc(u.prenom)+'</h3><p class="muted">Cette personne a choisi de ne pas partager son suivi.</p>';$('suBack').onclick=loadSuivi;return}
+      var N=d.nutrition,W=d.workouts,days={};
+      N.forEach(function(e){var o=days[e.day]||(days[e.day]={kcal:0,p:0,c:0,f:0,water:0,sleep:null,meals:[]});
+        if(e.kind==='meal'){o.kcal+=e.kcal||0;o.p+=e.p||0;o.c+=e.c||0;o.f+=e.f||0;var m=e.label+' ('+Math.round(e.kcal)+' kcal)';if(e.extra){try{var x=JSON.parse(e.extra);m+=' ['+Object.keys(x).map(function(k){return k+' '+x[k]}).join(', ')+']'}catch(z){}}o.meals.push(m)}
+        else if(e.kind==='water')o.water+=e.value||0;else if(e.kind==='sleep')o.sleep=e.value});
+      var wt=N.filter(function(e){return e.kind==='weight'}).reverse();
+      var h='<button id="suBack">← Retour</button><h3 style="margin:14px 0 4px">'+esc(u.prenom)+(u.age?', '+esc(u.age)+' ans':'')+'</h3><p class="muted">'+esc(OBJ[u.objectif]||'Objectif non précisé')+(u.niveau?' · '+esc(NIV[u.niveau]||''):'')+' · '+esc(u.taille||'-')+' cm · '+esc(u.poids||'-')+' kg</p>';
+      h+='<h4>Poids</h4>'+(wt.length?spark(wt.map(function(e){return e.value}))+'<p class="muted">'+wt.slice(-8).map(function(e){return fd(e.day)+' : '+r1(e.value)+' kg'}).join(' · ')+'</p>':'<p class="muted">Aucune pesée.</p>');
+      h+='<h4>Séances récentes</h4><table class="orders-table" style="width:100%"><thead><tr><th>Date</th><th>Type</th><th>Titre</th><th>Durée</th><th>Effort</th><th>Détail</th></tr></thead><tbody>'+(W.slice(0,25).map(function(w){
+        var det='';if(w.kind==='run'&&w.data&&w.data.dist_m)det=r1(w.data.dist_m/1000)+' km';else if(w.data&&w.data.exercises)det=w.data.exercises.map(function(x){return x.name+' '+(x.sets||[]).filter(function(s){return s.done!==false}).map(function(s){return (s.kg||0)+'×'+(s.reps||0)}).join(' ')}).join(' / ');
+        return '<tr><td>'+esc(fd(w.day))+'</td><td>'+esc(w.kind==='run'?'Course':'Muscu')+'</td><td>'+esc(w.title||'')+'</td><td>'+esc(w.duration_min||'-')+' min</td><td>'+esc(w.srpe||'-')+'</td><td>'+esc(det)+'</td></tr>'}).join('')||'<tr><td colspan="6" class="muted">Aucune séance.</td></tr>')+'</tbody></table>';
+      h+='<h4>Records</h4><p class="muted">'+(d.records.slice(0,12).map(function(r){return esc(r.label)+' : '+(r.kind==='lift'?r1(r.v1)+' kg × '+r.v2:r1(r.v1/1000)+' km en '+Math.round(r.v2/60)+' min')+' ('+esc(fd(r.day))+')'}).join(' · ')||'Aucun record.')+'</p>';
+      h+='<h4>Nutrition, eau et sommeil (60 derniers jours)</h4><table class="orders-table" style="width:100%"><thead><tr><th>Jour</th><th>Calories</th><th>P / G / L</th><th>Eau</th><th>Sommeil</th><th>Repas</th></tr></thead><tbody>'+(Object.keys(days).sort().reverse().slice(0,30).map(function(k){var o=days[k];
+        return '<tr><td>'+esc(fd(k))+'</td><td>'+Math.round(o.kcal)+'</td><td>'+Math.round(o.p)+' / '+Math.round(o.c)+' / '+Math.round(o.f)+'</td><td>'+(o.water?r1(o.water/1000)+' L':'-')+'</td><td>'+(o.sleep?o.sleep+' h':'-')+'</td><td>'+esc(o.meals.join(' · ')||'-')+'</td></tr>'}).join('')||'<tr><td colspan="6" class="muted">Rien de saisi.</td></tr>')+'</tbody></table>';
+      el.innerHTML=h;$('suBack').onclick=loadSuivi;
+    }).catch(function(e){alert(e.message)});
+  }
   function loadAppCodes(){return call('/api/admin/appcodes').then(function(d){
     $('appcodes').innerHTML=d.codes.map(function(c){return '<tr><td><span class="code">'+esc(c.code)+'</span></td><td>'+esc(c.note||'-')+'</td><td>'+(c.prenom?esc(c.prenom)+(c.age?' ('+esc(c.age)+' ans)':''):'-')+'</td><td>'+esc(dt(c.created_at))+'</td><td>'+(c.used_at?esc(dt(c.used_at)):'non')+'</td><td>'+(c.revoked?'<b>désactivé</b>':'actif')+'</td><td><button data-ac="'+esc(c.code)+'" data-rv="'+(c.revoked?0:1)+'">'+(c.revoked?'Réactiver':'Désactiver')+'</button></td></tr>'}).join('')||'<tr><td colspan="7">Aucun code.</td></tr>';
   })}
@@ -86,6 +125,7 @@
     [].forEach.call(document.querySelectorAll('[data-tab]'),function(b){b.classList.toggle('on',b.dataset.tab===n)});
     [].forEach.call(document.querySelectorAll('[data-pane]'),function(s){s.hidden=s.dataset.pane!==n});
     if(n==='reviews')loadReviews().catch(function(e){alert(e.message)});
+    if(n==='suivi')loadSuivi().catch(function(e){alert(e.message)});
     if(n==='appcodes')loadAppCodes().catch(function(e){alert(e.message)});
     if(n==='codes')loadCodes().catch(function(e){alert(e.message)});
   }
@@ -111,6 +151,7 @@
   $('refresh').onclick=function(){loadOrders()};
   $('csv').onclick=csv;
   document.querySelector('.admtabs').onclick=function(e){var b=e.target.closest('button');if(b)tab(b.dataset.tab)};
+  $('suiviList').onclick=function(e){var b=e.target.closest('button[data-su]');if(b)showSuivi(+b.dataset.su)};
   $('newappcode').onclick=function(){call('/api/admin/appcode-new',{note:$('appnote').value}).then(function(d){$('appnote').value='';toast('Code créé : '+d.code);loadAppCodes()}).catch(function(x){alert(x.message)})};
   $('appcodes').onclick=function(e){var b=e.target.closest('button[data-ac]');if(!b)return;call('/api/admin/appcode-revoke',{code:b.dataset.ac,revoked:b.dataset.rv==='1'}).then(loadAppCodes).catch(function(x){alert(x.message)})};
   $('newcode').onclick=function(){call('/api/admin/code',{note:$('note').value}).then(function(d){$('note').value='';toast('Code créé : '+d.code);loadCodes()}).catch(function(x){alert(x.message)})};

@@ -622,6 +622,7 @@ async function ensureSchema(env) {
     await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
     try { await env.DB.prepare('ALTER TABLE reviews ADD COLUMN sport TEXT').run(); } catch (e) { /* colonne deja presente */ }
     try { await env.DB.prepare('ALTER TABLE app_nutrition ADD COLUMN extra TEXT').run(); } catch (e) { /* colonne deja presente */ }
+    try { await env.DB.prepare('ALTER TABLE app_users ADD COLUMN share INTEGER NOT NULL DEFAULT 1').run(); } catch (e) { /* colonne deja presente */ }
     const seed = await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('seed_ledger_v68', '1')").run();
     if (seed.meta && seed.meta.changes === 1) await env.DB.prepare('INSERT INTO ledger (label, amount_eur, day) VALUES (?, ?, ?)').bind('Site Pro + vendu avant la mise en ligne de l’administration', 140, '2026-11-21').run();
     schemaReady = true;
@@ -649,11 +650,11 @@ async function appUser(request, env) {
   const raw = getCookie(request, APP_COOKIE);
   if (!raw || !/^[0-9a-f]{64}$/.test(raw)) return null;
   return await env.DB.prepare(
-    `SELECT u.id, u.prenom, u.age, u.sexe, u.poids, u.taille, u.objectif, u.niveau, u.lang, u.parent_ok FROM app_sessions s JOIN app_users u ON u.id = s.user_id
+    `SELECT u.id, u.prenom, u.age, u.sexe, u.poids, u.taille, u.objectif, u.niveau, u.lang, u.parent_ok, u.share FROM app_sessions s JOIN app_users u ON u.id = s.user_id
      JOIN app_codes c ON c.user_id = u.id AND c.revoked = 0
      WHERE s.token_hash = ? AND s.expires_at > datetime('now')`).bind(await sha256hex(raw)).first();
 }
-const publicApp = (u) => ({ prenom: u.prenom || '', age: u.age || null, sexe: u.sexe || '', poids: u.poids || null, taille: u.taille || null, objectif: u.objectif || '', niveau: u.niveau || '', lang: u.lang || '', parent_ok: !!u.parent_ok, complete: !!(u.prenom && u.age && u.poids && u.taille) });
+const publicApp = (u) => ({ prenom: u.prenom || '', age: u.age || null, sexe: u.sexe || '', poids: u.poids || null, taille: u.taille || null, objectif: u.objectif || '', niveau: u.niveau || '', lang: u.lang || '', parent_ok: !!u.parent_ok, share: u.share !== 0, complete: !!(u.prenom && u.age && u.poids && u.taille) });
 async function appLogin(request, env) {
   const b = await readBody(request);
   const ip = request.headers.get('cf-connecting-ip') || 'ip';
@@ -737,6 +738,39 @@ async function appNutriDel(request, env) {
   return json({ ok: true });
 }
 
+
+/* ---------- suivi des clients par l'administrateur (donnees de suivi uniquement) ---------- */
+async function appShare(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  await env.DB.prepare('UPDATE app_users SET share = ? WHERE id = ?').bind(b.share === false ? 0 : 1, u.id).run();
+  return json({ ok: true, share: b.share !== false });
+}
+async function adminAppUsers(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const { results } = await env.DB.prepare(
+    `SELECT u.id, u.prenom, u.age, u.objectif, u.niveau, u.share,
+      (SELECT MAX(d) FROM (SELECT MAX(day) AS d FROM app_workouts WHERE user_id = u.id UNION ALL SELECT MAX(day) FROM app_nutrition WHERE user_id = u.id)) AS last_day,
+      (SELECT COUNT(*) FROM app_workouts WHERE user_id = u.id AND day >= date('now', '-30 days')) AS n_workouts,
+      (SELECT COUNT(*) FROM app_nutrition WHERE user_id = u.id AND kind = 'meal' AND day >= date('now', '-7 days')) AS n_meals
+     FROM app_users u WHERE u.prenom IS NOT NULL AND u.prenom != '' ORDER BY last_day IS NULL, last_day DESC, u.id DESC LIMIT 500`).all();
+  return json({ users: results.map((r) => r.share === 0 ? { id: r.id, prenom: r.prenom, share: false } : r) });
+}
+async function adminAppUser(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const id = parseInt(b.id, 10) || 0;
+  const u = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, share, created_at FROM app_users WHERE id = ?').bind(id).first();
+  if (!u) throw new HttpError(404, 'Introuvable.');
+  if (u.share === 0) return json({ private: true, user: { id: u.id, prenom: u.prenom } });
+  const w = await env.DB.prepare('SELECT id, kind, day, title, duration_min, srpe, data FROM app_workouts WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 120').bind(id).all();
+  const rec = await env.DB.prepare('SELECT kind, label, v1, v2, day FROM app_records WHERE user_id = ? ORDER BY day DESC LIMIT 60').bind(id).all();
+  const nu = await env.DB.prepare("SELECT kind, day, label, kcal, p, c, f, value, extra FROM app_nutrition WHERE user_id = ? AND day >= date('now', '-60 days') ORDER BY day DESC, id DESC LIMIT 900").bind(id).all();
+  const workouts = w.results.map((r) => { let d = {}; try { d = JSON.parse(r.data); } catch (e) { /* ignore */ } return { kind: r.kind, day: r.day, title: r.title, duration_min: r.duration_min, srpe: r.srpe, data: d }; });
+  return json({ private: false, user: u, workouts, records: rec.results, nutrition: nu.results });
+}
 /* ---------- nutrition v2 : scan IA, rappels ---------- */
 const MICROS = { fiber: 200, sugar: 800, sodium: 20000, potassium: 10000, calcium: 5000, iron: 200, vitc: 3000 };
 function jsonFromText(t) {
@@ -1123,6 +1157,9 @@ export async function onRequest(context) {
     if (method === 'POST') {
       if (path === '/admin/file-del') return await adminFileDel(request, env);
       if (path === '/app/login') return await appLogin(request, env);
+      if (path === '/app/share') return await appShare(request, env);
+      if (path === '/admin/app-users') return await adminAppUsers(request, env);
+      if (path === '/admin/app-user') return await adminAppUser(request, env);
       if (path === '/app/meal-scan') return await appMealScan(request, env);
       if (path === '/app/reminders') return await appRemindersSet(request, env);
       if (path === '/app/nutri-add') return await appNutriAdd(request, env);

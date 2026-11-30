@@ -104,7 +104,7 @@ function viewMe(){
    +'<div class="menu"><div class="sechead"><h2>'+esc(t('pf_app'))+'</h2></div>'
    +mrow('edit','user','#35ff84',t('pf_edit'),t('pf_edit_d'))
    +mrow('conn','run','#fc4c02',t('pf_conn'),strava.connected?t('im_connected'):t('pf_conn_d'))
-   +mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+'</div>'
+   +mrow('share','heart','#ff5a66',t('pf_share'),user.share===false?t('pf_share_off'):t('pf_share_on'))+mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+'</div>'
    +'<div class="sechead"><h2>'+esc(t('lang'))+'</h2></div>'+langBar().replace('class="langs"','class="langs" style="justify-content:flex-start;margin-top:0"')+inst
    +'<div class="sechead"><h2>'+esc(t('pf_help'))+'</h2></div><div class="chips"><a class="chip" href="'+WA+'" target="_blank" rel="noopener">'+esc(t('wa'))+'</a><a class="chip" href="'+IG+'" target="_blank" rel="noopener">'+esc(t('insta'))+'</a></div>'
    +'<button class="btn alt" id="out" type="button" style="margin-top:26px">'+esc(t('logout'))+'</button><p class="muted small" style="margin-top:16px">'+esc(t('legal'))+'</p>';
@@ -131,7 +131,7 @@ function app(){
   if(tab==='nutri')window.HC_NUTRI.bind(root);
   if(tab==='evo')window.HC_EVO.bind(root);
   if(tab==='me'){
-    [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='remind')window.HC_REMIND.open();else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}}});
+    [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='remind')window.HC_REMIND.open();else if(m==='share'){var nv=user.share===false;api('app/share',{share:nv}).then(function(){user.share=nv;toast(t(nv?'pf_share_on':'pf_share_off'));app()}).catch(function(){toast(t('net_err'))})}else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}}});
     [].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){setLang(b.dataset.lang);api('app/profile',Object.assign({},user,{lang:b.dataset.lang,parent_ok:user.parent_ok})).catch(function(){});app()}});
     var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';window.HC_TRAIN.reset();window.HC_NUTRI.reset();start()})};
     var i=document.getElementById('inst');if(i)i.onclick=function(){deferred.prompt();deferred=null;i.hidden=true};
