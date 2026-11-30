@@ -746,3 +746,14 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .avform .btn{justify-self:start}
 @media(max-width:640px){.avrow{grid-template-columns:1fr 100px}.avform{padding:18px}}
 /* v67 fin */
+
+.nutri{display:grid;grid-template-columns:1.4fr 1fr;gap:28px;align-items:center;background:linear-gradient(120deg,#0a1612,#0a0f14);border:1px solid var(--line);border-radius:18px;padding:34px}
+.nutri h2{font-size:clamp(30px,4.4vw,52px);line-height:1;margin:6px 0 12px}
+.nutri p{color:var(--muted)}
+.nutri .packlist{margin:0 0 18px}
+.nutri-price{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.nutri-price p{margin:6px 0 0;font-size:15px}
+.nutri-band{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;background:#0b1214;border:1px solid #1f3a55;border-radius:18px;padding:26px 30px}
+.nutri-band h2{margin:4px 0 6px;font-size:clamp(24px,3.4vw,38px)}
+.nutri-band p{margin:0;color:var(--muted)}
+@media(max-width:800px){.nutri{grid-template-columns:1fr;padding:24px}.nutri-band{padding:22px}}
