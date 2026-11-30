@@ -219,22 +219,24 @@ function lgSave(){
 /* ---------- sortie de course ---------- */
 var R=null,rs=null;
 var RT=['easy','long','tempo','interval','race'];
-function openRun(){
+function openRun(pre){
   if(rs)return;
-  R={type:'easy',effort:0};
+  pre=pre||{};
+  R={type:'easy',effort:0,src:pre.src||''};
   rs=openSheet(true,'rn');rs.sh.classList.add('pad');
   var h='<div class="grab"></div><div class="sh-head"><button class="iconbtn" type="button" data-a="close" aria-label="close">'+ic('x')+'</button><h2 style="flex:1;text-align:center">'+esc(t('lg_run'))+'</h2><span style="width:42px"></span></div>';
-  h+='<div class="field"><label for="rdist">'+esc(t('r_dist'))+'</label><input id="rdist" type="number" inputmode="decimal" step="any" min="0"></div>';
-  h+='<div class="field"><label>'+esc(t('r_time'))+'</label><div class="row3"><input id="rh" type="number" inputmode="numeric" min="0" placeholder="'+esc(t('r_h'))+'"><input id="rm" type="number" inputmode="numeric" min="0" max="59" placeholder="'+esc(t('r_m'))+'"><input id="rsec" type="number" inputmode="numeric" min="0" max="59" placeholder="'+esc(t('r_s'))+'"></div></div>';
+  h+='<div class="field"><label for="rday">'+esc(t('r_date'))+'</label><input id="rday" type="date" max="'+today()+'" value="'+esc(pre.day||today())+'"></div>';
+  h+='<div class="field"><label for="rdist">'+esc(t('r_dist'))+'</label><input id="rdist" type="number" inputmode="decimal" step="any" min="0" value="'+(pre.km?esc(String(pre.km)):'')+'"></div>';
+  h+='<div class="field"><label>'+esc(t('r_time'))+'</label><div class="row3"><input id="rh" type="number" inputmode="numeric" min="0" placeholder="'+esc(t('r_h'))+'" value="'+(pre.h||'')+'"><input id="rm" type="number" inputmode="numeric" min="0" max="59" placeholder="'+esc(t('r_m'))+'" value="'+(pre.m||'')+'"><input id="rsec" type="number" inputmode="numeric" min="0" max="59" placeholder="'+esc(t('r_s'))+'" value="'+(pre.s||'')+'"></div></div>';
   h+='<div class="card flat" style="text-align:center;padding:12px"><span class="muted small">'+esc(t('r_pace'))+'</span><div class="big2" id="rpace">–<small> '+esc(t('r_min_km'))+'</small></div></div>';
   h+='<div class="lbl">'+esc(t('r_type'))+'</div><div class="chips" style="margin-bottom:14px">'+RT.map(function(k){return '<button type="button" class="chip'+(R.type===k?' on':'')+'" data-a="type" data-v="'+k+'">'+esc(t('ty_'+k))+'</button>'}).join('')+'</div>';
-  h+='<div class="field"><label for="rhr">'+esc(t('r_hr'))+'</label><input id="rhr" type="number" inputmode="numeric" min="40" max="230"></div>';
+  h+='<div class="field"><label for="rhr">'+esc(t('r_hr'))+'</label><input id="rhr" type="number" inputmode="numeric" min="40" max="230" value="'+(pre.hr||'')+'"></div>';
   h+='<div class="lbl">'+esc(t('effort'))+'</div><div class="effort">'+[1,2,3,4,5,6,7,8,9,10].map(function(v){return '<button type="button" data-a="eff" data-v="'+v+'">'+v+'</button>'}).join('')+'</div>';
-  h+='<div class="field"><label for="rtit">'+esc(t('title_ph'))+'</label><input id="rtit" type="text" maxlength="60"></div><div class="err" id="rerr"></div><button class="btn" type="button" data-a="save">'+esc(t('save_w'))+'</button>';
+  h+='<div class="field"><label for="rtit">'+esc(t('title_ph'))+'</label><input id="rtit" type="text" maxlength="60" value="'+esc(pre.title||'')+'"></div><div class="err" id="rerr"></div><button class="btn" type="button" data-a="save">'+esc(t('save_w'))+'</button>';
   rs.sh.innerHTML=h;
   function secs(){return (num($('rh').value)||0)*3600+(num($('rm').value)||0)*60+(num($('rsec').value)||0)}
   function upd(){var d=num($('rdist').value),s=secs();$('rpace').innerHTML=(d>0&&s>0?pace(s/d):'–')+'<small> '+esc(t('r_min_km'))+'</small>'}
-  rs.sh.oninput=upd;
+  rs.sh.oninput=upd;upd();
   rs.sh.onclick=function(e){
     var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a;
     if(a==='close'){rs.close();rs=null;R=null;return}
@@ -246,12 +248,51 @@ function openRun(){
       if(!R.effort)return er.textContent=t('effort');
       b.disabled=true;
       var hr=num($('rhr').value);
-      A.api('app/workout',{kind:'run',day:today(),title:($('rtit').value||'').trim(),duration_min:Math.max(1,Math.round(s/60)),srpe:R.effort,data:{dist_m:Math.round(d*1000),time_s:Math.round(s),type:R.type,hr:isFinite(hr)?hr:null}})
+      A.api('app/workout',{kind:'run',day:($('rday').value&&$('rday').value<=today()?$('rday').value:today()),title:($('rtit').value||'').trim(),duration_min:Math.max(1,Math.round(s/60)),srpe:R.effort,data:{dist_m:Math.round(d*1000),time_s:Math.round(s),type:R.type,hr:isFinite(hr)?hr:null,src:R.src||'manual'}})
         .then(function(){return load()}).then(function(){rs.close();rs=null;R=null;A.toast(t('sm_t'));A.refresh()})
         .catch(function(err){b.disabled=false;er.textContent=(err instanceof TypeError)?t('e_net'):(err.message||t('e_net'))});
     }
   };
-  setTimeout(function(){var f=$('rdist');if(f)f.focus()},150);
+  if(!pre.km)setTimeout(function(){var f=$('rdist');if(f)f.focus()},150);
+}
+
+
+/* ---------- import de sorties ---------- */
+var ims=null;
+function openImport(){
+  if(ims)return;
+  ims=openSheet(false,'im');
+  function draw(){
+    var S=A.strava()||{},h='<div class="grab"></div><div class="sh-head"><h2>'+esc(t('im_title'))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>';
+    h+='<div class="card"><div class="item" style="border:0;padding:0;background:none;cursor:default"><span class="ib r">'+ic('run',22)+'</span><span class="tx"><b>'+esc(t('im_strava'))+'</b><span style="white-space:normal">'+esc(t('im_strava_d'))+'</span></span></div>';
+    if(!S.ready)h+='<span class="pill none" style="margin-top:12px">'+esc(t('im_soon'))+'</span>';
+    else if(!S.connected)h+='<button class="btn" type="button" data-a="connect">'+esc(t('im_connect'))+'</button>';
+    else h+='<span class="pill" style="margin-top:12px">'+esc(t('im_connected'))+'</span><div class="row2" style="margin-top:12px"><button class="btn sm" type="button" data-a="sync" style="width:100%">'+esc(t('im_sync'))+'</button><button class="btn alt sm" type="button" data-a="disc" style="width:100%">'+esc(t('im_disc'))+'</button></div><p class="small muted" style="margin:10px 0 0">'+esc(t('im_est'))+'</p>';
+    h+='</div><div class="card"><div class="item" style="border:0;padding:0;background:none;cursor:default"><span class="ib o">'+ic('prog',22)+'</span><span class="tx"><b>'+esc(t('im_file'))+'</b><span style="white-space:normal">'+esc(t('im_file_d'))+'</span></span></div><label class="btn alt" style="cursor:pointer">'+esc(t('im_pick'))+'<input id="imf" type="file" accept=".gpx,.tcx,application/gpx+xml,application/xml,text/xml" hidden></label><div class="err" id="imerr"></div></div>';
+    ims.sh.innerHTML=h;
+  }
+  draw();ims.bg.onclick=closeIm;
+  function closeIm(){ims.close();ims=null}
+  ims.sh.onchange=function(e){
+    var f=e.target.files&&e.target.files[0];if(!f)return;var er=$('imerr');
+    if(f.size>15*1024*1024){er.textContent=t('im_big');return}
+    var rd=new FileReader();
+    rd.onload=function(){
+      var r;try{r=window.HC_IMPORT.parse(String(rd.result))}catch(x){er.textContent=t('im_bad');return}
+      var s=Math.round(r.time_s);closeIm();
+      openRun({day:r.day<=today()?r.day:today(),km:Math.round(r.dist_m/10)/100,h:Math.floor(s/3600)||'',m:Math.floor(s%3600/60),s:s%60,hr:r.hr||'',title:r.title,src:'file'});
+      A.toast(t('im_loaded'));
+    };
+    rd.onerror=function(){er.textContent=t('im_bad')};
+    rd.readAsText(f);
+  };
+  ims.sh.onclick=function(e){
+    if(e.target.closest('[data-x]'))return closeIm();
+    var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a;
+    if(a==='connect'){window.location.href='/api/app/strava/connect';return}
+    if(a==='sync'){b.disabled=true;A.api('app/strava/sync',{}).then(function(d){return load().then(function(){A.toast(d.added?d.added+' '+t('im_ok'):t('im_none'));A.setStrava({last_sync:Math.floor(Date.now()/1000)});closeIm();A.refresh()})}).catch(function(x){b.disabled=false;A.toast((x instanceof TypeError)?t('e_net'):x.message)});return}
+    if(a==='disc'){b.disabled=true;A.api('app/strava/disconnect',{}).then(function(){A.setStrava({connected:false});draw()}).catch(function(){b.disabled=false;A.toast(t('e_net'))})}
+  };
 }
 
 /* ---------- détail d'une séance ---------- */
@@ -299,7 +340,7 @@ function home(){
   var week='<div class="week">'+days.map(function(k,i){var d=addDays(mon,i),ds=ymd(d);return '<div class="wd'+(set[ds]?' done':'')+(ds===ymd(td)?' today':'')+'"><i>'+(set[ds]?ic('check',16):d.getDate())+'</i>'+esc(t(k))+'</div>'}).join('')+'</div>';
   var h='<div class="hero"><div class="cockpit"><div class="rwrap">'+U.ring(Math.min(1,sess/goal),118,st.color,11)+'<div class="mid"><b>'+sess+'</b><span>/ '+goal+'</span></div></div>'
    +'<div style="min-width:0"><div class="lbl" style="margin-bottom:8px">'+esc(t('wk_title'))+'</div><span class="pill '+st.pill+'">'+esc(t('st_'+st.st))+'</span><p class="small muted" style="margin:10px 0 0;line-height:1.4">'+esc(t('st_'+st.st+'_d'))+'</p></div></div>'+week+'</div>';
-  h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>';
+  h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+'<button class="btn alt" type="button" data-act="import" style="margin:0 0 6px">'+ic('plus',18)+esc(t('im_btn'))+'</button>';
   if(!W.length){return h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><h3>'+esc(t('empty_t'))+'</h3><p class="small muted" style="margin:6px 0 0">'+esc(t('empty_d'))+'</p></div>'}
   var n4=weekly(8,function(){return 1}),v8=weekly(8,wVol),k8=weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:0});
   function sum4(a){return a.slice(4).reduce(function(x,y){return x+y},0)}
@@ -313,7 +354,7 @@ function home(){
 
 /* ---------- liste des séances ---------- */
 function list(){
-  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('h_title'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>';
+  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('h_title'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+'<button class="btn alt" type="button" data-act="import" style="margin:0 0 6px">'+ic('plus',18)+esc(t('im_btn'))+'</button>';
   if(!loaded)return h+loadingCard();
   if(failed)return h+errCard();
   if(!W.length)return h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><p class="small muted" style="margin:0">'+esc(t('h_empty'))+'</p></div>';
@@ -358,12 +399,12 @@ function progress(){
 /* ---------- liaison des événements (après chaque rendu) ---------- */
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-act]'),function(b){b.onclick=function(){
-    var a=b.dataset.act;if(a==='strength')openStrength();else if(a==='run')openRun();else if(a==='retry'){loaded=false;A.refresh();load().then(A.refresh)}
+    var a=b.dataset.act;if(a==='strength')openStrength();else if(a==='run')openRun();else if(a==='import')openImport();else if(a==='retry'){loaded=false;A.refresh();load().then(A.refresh)}
   }});
   [].forEach.call(root.querySelectorAll('[data-w]'),function(b){b.onclick=function(){openDetail(+b.dataset.w)}});
   [].forEach.call(root.querySelectorAll('[data-pg]'),function(b){b.onclick=function(){pgTab=b.dataset.pg;A.refresh()}});
   var s=$('pgex');if(s)s.onchange=function(){pgEx=s.value;A.refresh()};
 }
 function ready(){return loaded}
-window.HC_TRAIN={load:load,ready:ready,home:home,list:list,progress:progress,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
+window.HC_TRAIN={openImport:openImport,load:load,ready:ready,home:home,list:list,progress:progress,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
 })();

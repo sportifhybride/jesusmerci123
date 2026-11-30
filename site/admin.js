@@ -54,13 +54,17 @@
     DUE=due.map(function(o){return o.id});
   }
   var DUE=[];
+  function pdfCell(o){
+    var l=(o.files||[]).map(function(f){return '<div><small>📄 '+esc(f.name)+' ('+Math.round(f.size/1024)+' Ko)</small> <button data-fdel="'+f.id+'">×</button></div>'}).join('');
+    return l+'<label class="abtn" style="cursor:pointer;display:inline-block;margin-top:4px">+ PDF<input type="file" accept="application/pdf,.pdf" data-up="'+o.id+'" hidden></label>';
+  }
   function drawOrders(){
     stats();
     $('rows').innerHTML=ORD.map(function(o){
       var cl=esc((o.client_prenom||'')+' '+(o.client_nom||''))+'<br>'+esc(o.client_email||'')+'<br>'+esc(o.client_tel||'');
       var code=o.code?'<span class="code">'+esc(o.code)+'</span><br><small>'+(o.code_used?'utilisé':'non utilisé')+'</small>':'-';
       return '<tr><td>'+esc(o.ref)+'</td><td>'+esc(dt(o.created_at))+'</td><td>'+esc(o.produit)+'</td><td>'+o.prix_eur+' €</td><td>'+esc(o.methode||'-')+'</td><td>'+cl+'</td><td><b>'+esc(o.status)+'</b>'+(o.paid_at?'<br>'+esc(dt(o.paid_at)):'')+'</td><td>'+(o.status==='payee'?'<input type="date" data-d="s" data-id="'+o.id+'" value="'+esc(o.start_date||'')+'"><br><input type="date" data-d="e" data-id="'+o.id+'" value="'+esc(o.end_date||'')+'">':'-')+'</td><td>'+code+'</td>'
-        +'<td><button data-id="'+o.id+'" data-st="payee">Payée ✓</button><button data-id="'+o.id+'" data-st="en_attente">En attente</button><button data-id="'+o.id+'" data-st="annulee">Annuler</button><br>'+msgButtons(o)+'</td></tr>';
+        +'<td><button data-id="'+o.id+'" data-st="payee">Payée ✓</button><button data-id="'+o.id+'" data-st="en_attente">En attente</button><button data-id="'+o.id+'" data-st="annulee">Annuler</button><br>'+msgButtons(o)+'<br>'+pdfCell(o)+'</td></tr>';
     }).join('')||'<tr><td colspan="10">Aucune commande.</td></tr>';
   }
   function loadOrders(){return Promise.all([call('/api/admin/orders'),call('/api/admin/ledger',{action:'list'})]).then(function(x){$('login').hidden=true;$('panel').hidden=false;ORD=x[0].orders;LED=x[1].entries;drawOrders()}).catch(function(e){$('err').textContent=e.message})}
@@ -113,10 +117,19 @@
   $('rows').onclick=function(e){
     var c=e.target.closest('[data-copy]');
     if(c){var o=ORD.filter(function(x){return String(x.id)===c.dataset.copy})[0];if(o&&navigator.clipboard)navigator.clipboard.writeText(recap(o)).then(function(){toast('Message copié')});return}
+    var fd=e.target.closest('button[data-fdel]');
+    if(fd){if(!confirm('Supprimer ce PDF ?'))return;call('/api/admin/file-del',{id:fd.dataset.fdel}).then(loadOrders).catch(function(x){alert(x.message)});return}
     var b=e.target.closest('button[data-st]');if(!b)return;
     call('/api/admin/mark',{id:b.dataset.id,status:b.dataset.st}).then(function(d){if(d.sent)toast('Récapitulatif envoyé par e-mail · code '+d.code);else if(d.code)toast((d.sendError?d.sendError+' · ':'')+'Code d\'avis : '+d.code+' (envoi : bouton E-mail)');return loadOrders()}).catch(function(x){alert(x.message)})
   };
-  $('rows').onchange=function(e){var i=e.target.closest('input[data-d]');if(!i)return;var id=i.dataset.id,o=ORD.filter(function(x){return String(x.id)===id})[0];if(i.dataset.d==='s')o.start_date=i.value;else o.end_date=i.value;
+  $('rows').onchange=function(e){
+    var up=e.target.closest('input[data-up]');
+    if(up){var f=up.files[0];if(!f)return;if(f.size>30*1024*1024){alert('Fichier trop lourd (30 Mo maximum).');up.value='';return}
+      toast('Envoi du PDF…');
+      fetch('/api/admin/file-upload?order='+encodeURIComponent(up.dataset.up)+'&name='+encodeURIComponent(f.name),{method:'POST',credentials:'same-origin',headers:{'content-type':'application/pdf','x-admin-key':KEY},body:f})
+        .then(function(r){return r.json().then(function(d){if(!r.ok)throw new Error(d.error||'Erreur');return d},function(){throw new Error('Réponse illisible')})})
+        .then(function(){toast('PDF ajouté');return loadOrders()}).catch(function(x){alert(x.message);up.value=''});return}
+var i=e.target.closest('input[data-d]');if(!i)return;var id=i.dataset.id,o=ORD.filter(function(x){return String(x.id)===id})[0];if(i.dataset.d==='s')o.start_date=i.value;else o.end_date=i.value;
     call('/api/admin/dates',{id:id,start:o.start_date||'',end:o.end_date||''}).then(function(){toast('Dates enregistrées');stats()}).catch(function(x){alert(x.message)})};
   $('addL').onclick=function(){call('/api/admin/ledger',{action:'add',label:$('lbl').value,amount:$('amt').value,day:$('lday').value}).then(function(d){LED=d.entries;$('lbl').value='';$('amt').value='';stats();toast('Ajouté')}).catch(function(x){alert(x.message)})};
   $('ledger').onclick=function(e){var b=e.target.closest('[data-ldel]');if(!b||!confirm('Supprimer cette ligne ?'))return;call('/api/admin/ledger',{action:'delete',id:b.dataset.ldel}).then(function(d){LED=d.entries;stats()}).catch(function(x){alert(x.message)})};

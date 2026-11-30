@@ -3,7 +3,7 @@
 var root=document.getElementById('root');
 var LANGS=['fr','en','es'];
 var lang=(function(){try{var l=localStorage.getItem('hc_app_lang');if(LANGS.indexOf(l)>=0)return l}catch(e){}var n=(navigator.language||'fr').slice(0,2);return LANGS.indexOf(n)>=0?n:'fr'})();
-var user=null,tab='home',draft={},deferred=null,tool=null;
+var strava={ready:false,connected:false},user=null,tab='home',draft={},deferred=null,tool=null;
 var WA='https://wa.me/33767927163',IG='https://www.instagram.com/sportifhybride';
 function t(k){var d=window.HC_T[lang]||window.HC_T.fr;return d[k]!==undefined?d[k]:(window.HC_T.fr[k]||k)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -28,7 +28,7 @@ function gate(){
   document.getElementById('go').onclick=go;
   function go(){
     var b=document.getElementById('go'),er=document.getElementById('err');er.textContent='';b.disabled=true;
-    api('app/login',{code:'APP-'+inp.value,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);start()})
+    api('app/login',{code:'APP-'+inp.value,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);return api('app/me').then(function(m){strava=m.strava||strava}).catch(function(){})}).then(function(){start()})
       .catch(function(e){b.disabled=false;er.textContent=(e instanceof TypeError)?t('net_err'):(/invalide|desactiv/i.test(e.message)?t('code_bad'):e.message)});
   }
 }
@@ -75,7 +75,7 @@ function bindLang(redraw){[].forEach.call(root.querySelectorAll('[data-lang]'),f
   var keep=readDraft();setLang(b.dataset.lang);draft=keep;redraw()}})}
 function readDraft(){var g=function(id){var e=document.getElementById(id);return e?e.value:undefined};var o={};var p=g('f_prenom');if(p!==undefined){o.prenom=p;o.age=g('f_age');o.poids=g('f_poids');o.taille=g('f_taille');['sexe','objectif','niveau'].forEach(function(n){var el=root.querySelector('[data-ch="'+n+'"] .on');o[n]=el?el.dataset.v:''});var pc=document.getElementById('f_parent');o.parent_ok=pc?pc.checked:false}return o}
 
-window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},refresh:function(){if(user&&user.complete)app()}};
+window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},refresh:function(){if(user&&user.complete)app()}};
 /* ---------- application ---------- */
 var TABS=[['home','home','t_home'],['train','train','t_train'],['prog','prog','t_prog'],['tools','tools','t_tools'],['me','user','t_me']];
 function shell(inner){
@@ -92,6 +92,7 @@ function viewMe(){
   var isIos=/iphone|ipad|ipod/i.test(navigator.userAgent),standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   var inst=standalone?'':'<h2>'+esc(t('p_install'))+'</h2><div class="help"><p style="margin:0">'+esc(isIos?t('p_ios'):t('p_android'))+'</p>'+(deferred?'<button class="btn sm" id="inst" type="button" style="margin-top:10px">'+esc(t('p_install_btn'))+'</button>':'')+'</div>';
   return '<div class="top">'+brand()+'</div><h1>'+esc(t('p_title'))+'</h1>'+profileForm(user,false)
+   +'<h2>'+esc(t('im_title'))+'</h2><div class="sec" data-imp="1" style="--c:#35ff84"><div class="ic-b">'+window.HC_UI.icon('run',22)+'</div><div><h3>'+esc(t('im_strava'))+' · GPX · TCX</h3><p>'+esc(strava.connected?t('im_connected'):t('im_strava_d'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>'
    +'<h2>'+esc(t('lang'))+'</h2>'+langBar().replace('class="langs"','class="langs" style="justify-content:flex-start;margin-top:0"')+inst
    +'<h2>'+esc(t('contact'))+'</h2><div class="chips"><a class="chip" href="'+WA+'" target="_blank" rel="noopener">'+esc(t('wa'))+'</a><a class="chip" href="'+IG+'" target="_blank" rel="noopener">'+esc(t('insta'))+'</a></div>'
    +'<button class="btn alt" id="out" type="button" style="margin-top:26px">'+esc(t('logout'))+'</button><p class="muted small" style="margin-top:16px">'+esc(t('legal'))+'</p>';
@@ -110,6 +111,7 @@ function app(){
   if(tab==='home'||tab==='train'||tab==='prog')window.HC_TRAIN.bind(root);
   if(tab==='me'){
     bindProfile();
+    var im=root.querySelector('[data-imp]');if(im)im.onclick=function(){window.HC_TRAIN.openImport()};
     var keep=function(){var k=readDraft();return k};
     [].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){draft=keep();setLang(b.dataset.lang);api('app/profile',Object.assign({},user,{lang:b.dataset.lang,parent_ok:user.parent_ok})).catch(function(){});app()}});
     var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';window.HC_TRAIN.reset();start()})};
@@ -117,14 +119,20 @@ function app(){
   }
   if(y&&tab!=='tools')window.scrollTo(0,y);
 }
+function stravaBack(){
+  var m=/[?&]strava=([a-z]+)/.exec(location.search);if(!m)return;
+  var k={ok:'st_ok2',denied:'st_denied',scope:'st_scope',err:'st_err',off:'st_off'}[m[1]];
+  try{history.replaceState(null,'','/app/')}catch(e){}
+  if(k)setTimeout(function(){toast(t(k))},400);
+}
 function start(){
   document.documentElement.lang=lang;
   if(!user)return gate();
   if(!user.complete)return onboarding();
-  app();
+  app();stravaBack();
   if(!window.HC_TRAIN.ready())window.HC_TRAIN.load().then(function(){if(user&&user.complete)app()});
 }
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e});
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{scope:'/app/'}).catch(function(){})})}
-api('app/me').then(function(d){user=d.user;if(user&&user.lang&&!localStorage.getItem('hc_app_lang')&&LANGS.indexOf(user.lang)>=0)setLang(user.lang);start()}).catch(function(){user=null;gate()});
+api('app/me').then(function(d){user=d.user;strava=d.strava||strava;if(user&&user.lang&&!localStorage.getItem('hc_app_lang')&&LANGS.indexOf(user.lang)>=0)setLang(user.lang);start()}).catch(function(){user=null;gate()});
 })();

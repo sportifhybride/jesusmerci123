@@ -681,7 +681,9 @@ document.addEventListener('DOMContentLoaded', function(){
           var ok = x.status==='payee';
           return '<article class="card" style="min-height:200px"><div class="card-body"><span class="num">'+String(i+1).padStart(2,'0')+'</span><h3>'+HC.esc(x.produit).toUpperCase()+'</h3>'
             + '<p class="muted">Réf. '+HC.esc(x.ref)+' · '+pill(x.status)+'</p>'
-            + (ok ? '<a class="btn" target="_blank" rel="noopener" href="'+lien()+'?text='+encodeURIComponent('Bonjour Victor, je souhaite recevoir mon programme '+x.produit+' (réf. '+x.ref+')')+'">RECEVOIR / OUVRIR MON PROGRAMME</a>'
+            + (ok ? ((x.files && x.files.length)
+                      ? x.files.map(function(f){ return '<a class="btn" href="/api/file/'+f.id+'" download style="margin:4px 8px 4px 0">'+(window.hcT?hcT('TÉLÉCHARGER'):'TÉLÉCHARGER')+' · '+HC.esc(String(f.name).replace(/\.pdf$/i,''))+'</a>'; }).join('')
+                      : '<p class="muted">'+(window.hcT?hcT('Ton programme est en préparation. Je te l\'envoie dès que possible, il apparaîtra ici.'):'Ton programme est en préparation. Je te l\'envoie dès que possible, il apparaîtra ici.')+'</p><a class="btn alt" target="_blank" rel="noopener" href="'+lien()+'?text='+encodeURIComponent('Bonjour Victor, je souhaite recevoir mon programme '+x.produit+' (réf. '+x.ref+')')+'">'+(window.hcT?hcT('ME ÉCRIRE SUR WHATSAPP'):'ME ÉCRIRE SUR WHATSAPP')+'</a>')
                     : '<p class="muted">Dès que ton paiement est reçu, ton programme apparaît ici.</p>')
             + '</div></article>';
         }).join('');

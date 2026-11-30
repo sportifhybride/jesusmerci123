@@ -7,6 +7,9 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
   },
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "hybride-programmes" }
+  ],
   "d1_databases": [
     {
       "binding": "DB",

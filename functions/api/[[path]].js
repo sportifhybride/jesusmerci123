@@ -261,7 +261,58 @@ async function me(request, env) {
   if (!u) return json({ user: null, orders: [] });
   const { results } = await env.DB.prepare(
     'SELECT ref, produit, prix_eur, methode, status, created_at, paid_at FROM orders WHERE user_id = ? ORDER BY id DESC LIMIT 200').bind(u.id).all();
+  const { results: fl } = await env.DB.prepare(
+    `SELECT f.id, f.name, f.size, o.ref FROM order_files f JOIN orders o ON o.id = f.order_id WHERE o.user_id = ? AND o.status = 'payee' ORDER BY f.id`).bind(u.id).all();
+  for (const o of results) o.files = fl.filter((f) => f.ref === o.ref).map((f) => ({ id: f.id, name: f.name, size: f.size }));
   return json({ user: publicUser(u), orders: results });
+}
+
+/* ---------- PDF par commande (stockage prive R2) ---------- */
+const MAX_PDF = 30 * 1024 * 1024;
+function needFiles(env) { if (!env.FILES) throw new HttpError(503, 'Le stockage des PDF n’est pas encore relie au site.'); }
+async function adminFileUpload(request, env) {
+  needFiles(env);
+  await checkAdmin(env, request.headers.get('x-admin-key') || '');
+  const url = new URL(request.url);
+  const orderId = parseInt(url.searchParams.get('order'), 10);
+  const order = Number.isInteger(orderId) ? await env.DB.prepare('SELECT id FROM orders WHERE id = ?').bind(orderId).first() : null;
+  if (!order) throw new HttpError(404, 'Commande introuvable.');
+  let name = clean(url.searchParams.get('name') || 'programme.pdf', 90).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  if (!/\.pdf$/i.test(name)) name += '.pdf';
+  const len = parseInt(request.headers.get('content-length') || '0', 10);
+  if (len > MAX_PDF) throw new HttpError(413, 'Fichier trop lourd (30 Mo maximum).');
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength < 100 || buf.byteLength > MAX_PDF) throw new HttpError(400, 'Fichier invalide ou trop lourd (30 Mo maximum).');
+  if (new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) !== '%PDF-') throw new HttpError(400, 'Ce fichier n’est pas un PDF.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM order_files WHERE order_id = ?').bind(orderId).first();
+  if ((n?.n || 0) >= 20) throw new HttpError(400, 'Maximum 20 fichiers par commande.');
+  const key = 'orders/' + orderId + '/' + hex(crypto.getRandomValues(new Uint8Array(8))) + '.pdf';
+  await env.FILES.put(key, buf, { httpMetadata: { contentType: 'application/pdf' } });
+  const r = await env.DB.prepare('INSERT INTO order_files (order_id, name, r2_key, size) VALUES (?, ?, ?, ?)').bind(orderId, name, key, buf.byteLength).run();
+  return json({ ok: true, id: r.meta.last_row_id, name, size: buf.byteLength });
+}
+async function adminFileDel(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const f = await env.DB.prepare('SELECT id, r2_key FROM order_files WHERE id = ?').bind(parseInt(b.id, 10) || 0).first();
+  if (!f) throw new HttpError(404, 'Fichier introuvable.');
+  if (env.FILES) await env.FILES.delete(f.r2_key);
+  await env.DB.prepare('DELETE FROM order_files WHERE id = ?').bind(f.id).run();
+  return json({ ok: true });
+}
+async function downloadFile(request, env, id) {
+  needFiles(env);
+  const u = await currentUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi pour telecharger ton programme.');
+  const f = await env.DB.prepare(
+    `SELECT f.name, f.r2_key FROM order_files f JOIN orders o ON o.id = f.order_id WHERE f.id = ? AND o.user_id = ? AND o.status = 'payee'`).bind(id, u.id).first();
+  if (!f) throw new HttpError(404, 'Fichier introuvable.');
+  const obj = await env.FILES.get(f.r2_key);
+  if (!obj) throw new HttpError(404, 'Fichier introuvable.');
+  const safe = f.name.replace(/[^\w.\- ]+/g, '_');
+  return new Response(obj.body, { headers: {
+    'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+    'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-length': String(obj.size) } });
 }
 
 async function deleteAccount(request, env) {
@@ -314,6 +365,8 @@ async function adminOrders(request, env) {
       if (mo) { r.start_date = st; r.end_date = addMonths(st, mo); }
     }
   }
+  const { results: fl } = await env.DB.prepare('SELECT id, order_id, name, size FROM order_files ORDER BY id').all();
+  for (const r of results) r.files = fl.filter((f) => f.order_id === r.id).map((f) => ({ id: f.id, name: f.name, size: f.size }));
   return json({ orders: results });
 }
 
@@ -536,6 +589,9 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS order_files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, r2_key TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)",
+  "CREATE TABLE IF NOT EXISTS app_strava (user_id INTEGER PRIMARY KEY, athlete_id INTEGER, access_enc TEXT NOT NULL, refresh_enc TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, last_sync INTEGER)",
   "CREATE TABLE IF NOT EXISTS app_workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, title TEXT, duration_min INTEGER, srpe REAL, data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_workouts_user ON app_workouts(user_id, day)",
   "CREATE TABLE IF NOT EXISTS app_records (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, v1 REAL NOT NULL, v2 REAL NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -617,8 +673,117 @@ async function appLogin(request, env) {
 }
 async function appMe(request, env) {
   const u = await appUser(request, env);
-  return json({ user: u ? publicApp(u) : null });
+  if (!u) return json({ user: null });
+  const st = await env.DB.prepare('SELECT last_sync FROM app_strava WHERE user_id = ?').bind(u.id).first();
+  return json({ user: publicApp(u), strava: { ready: stravaReady(env), connected: !!st, last_sync: st ? st.last_sync : null } });
 }
+/* ---------- Strava (connexion optionnelle) ---------- */
+const STRAVA_ID = '302276';
+const stravaReady = (env) => !!env.STRAVA_CLIENT_SECRET;
+async function stravaKey(env) {
+  const raw = new TextEncoder().encode('hc-strava-v1|' + env.STRAVA_CLIENT_SECRET);
+  return crypto.subtle.importKey('raw', await crypto.subtle.digest('SHA-256', raw), 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function sealTok(env, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await stravaKey(env), new TextEncoder().encode(text));
+  return hex(iv) + '.' + hex(ct);
+}
+async function openTok(env, sealed) {
+  const [i, c] = String(sealed).split('.');
+  const un = (h) => new Uint8Array(h.match(/../g).map((b) => parseInt(b, 16)));
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: un(i) }, await stravaKey(env), un(c));
+  return new TextDecoder().decode(pt);
+}
+async function hmacHex(env, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode('hc-state|' + env.STRAVA_CLIENT_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)));
+}
+async function stravaConnect(request, env) {
+  const u = await appUser(request, env);
+  if (!u) return Response.redirect(new URL('/app/', request.url).href, 302);
+  if (!stravaReady(env)) return Response.redirect(new URL('/app/?strava=off', request.url).href, 302);
+  const origin = new URL(request.url).origin;
+  const exp = Date.now() + 10 * 60 * 1000, nonce = hex(crypto.getRandomValues(new Uint8Array(8)));
+  const body = u.id + '.' + exp + '.' + nonce;
+  const state = body + '.' + await hmacHex(env, body);
+  const q = new URLSearchParams({ client_id: STRAVA_ID, response_type: 'code', redirect_uri: origin + '/api/app/strava/callback', approval_prompt: 'auto', scope: 'read,activity:read', state });
+  return Response.redirect('https://www.strava.com/oauth/authorize?' + q.toString(), 302);
+}
+async function stravaCallback(request, env) {
+  const u = await appUser(request, env);
+  const url = new URL(request.url), back = (s) => Response.redirect(new URL('/app/?strava=' + s, request.url).href, 302);
+  if (!u || !stravaReady(env)) return back('err');
+  if (url.searchParams.get('error')) return back('denied');
+  const parts = String(url.searchParams.get('state') || '').split('.');
+  if (parts.length !== 4 || Number(parts[0]) !== u.id || Number(parts[1]) < Date.now() || (await hmacHex(env, parts.slice(0, 3).join('.'))) !== parts[3]) return back('err');
+  const scope = String(url.searchParams.get('scope') || '');
+  if (!scope.includes('activity:read')) return back('scope');
+  const code = url.searchParams.get('code');
+  if (!code) return back('err');
+  const r = await fetch('https://www.strava.com/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: STRAVA_ID, client_secret: env.STRAVA_CLIENT_SECRET, code, grant_type: 'authorization_code' }).toString() });
+  if (!r.ok) return back('err');
+  const t = await r.json();
+  if (!t.access_token || !t.refresh_token) return back('err');
+  await env.DB.prepare('INSERT OR REPLACE INTO app_strava (user_id, athlete_id, access_enc, refresh_enc, expires_at, last_sync) VALUES (?, ?, ?, ?, ?, NULL)')
+    .bind(u.id, t.athlete && t.athlete.id ? Number(t.athlete.id) : null, await sealTok(env, t.access_token), await sealTok(env, t.refresh_token), Number(t.expires_at) || 0).run();
+  return back('ok');
+}
+async function stravaToken(env, row) {
+  if (row.expires_at > Math.floor(Date.now() / 1000) + 120) return await openTok(env, row.access_enc);
+  const r = await fetch('https://www.strava.com/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: STRAVA_ID, client_secret: env.STRAVA_CLIENT_SECRET, grant_type: 'refresh_token', refresh_token: await openTok(env, row.refresh_enc) }).toString() });
+  if (!r.ok) throw new HttpError(401, 'Connexion Strava expiree. Reconnecte Strava.');
+  const t = await r.json();
+  await env.DB.prepare('UPDATE app_strava SET access_enc = ?, refresh_enc = ?, expires_at = ? WHERE user_id = ?')
+    .bind(await sealTok(env, t.access_token), await sealTok(env, t.refresh_token || await openTok(env, row.refresh_enc)), Number(t.expires_at) || 0, row.user_id).run();
+  return t.access_token;
+}
+async function stravaSync(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  if (!stravaReady(env)) throw new HttpError(503, 'Strava n’est pas encore active.');
+  const row = await env.DB.prepare('SELECT * FROM app_strava WHERE user_id = ?').bind(u.id).first();
+  if (!row) throw new HttpError(400, 'Strava n’est pas connecte.');
+  const tok = await stravaToken(env, row);
+  const since = row.last_sync ? Number(row.last_sync) - 86400 : Math.floor(Date.now() / 1000) - 90 * 86400;
+  const r = await fetch('https://www.strava.com/api/v3/athlete/activities?per_page=60&after=' + since, { headers: { authorization: 'Bearer ' + tok } });
+  if (r.status === 401) throw new HttpError(401, 'Connexion Strava expiree. Reconnecte Strava.');
+  if (r.status === 429) throw new HttpError(429, 'Strava limite les demandes. Reessaie dans quelques minutes.');
+  if (!r.ok) throw new HttpError(502, 'Strava ne repond pas. Reessaie plus tard.');
+  const acts = await r.json();
+  let added = 0;
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_workouts WHERE user_id = ?').bind(u.id).first();
+  let count = n?.n || 0;
+  for (const a of (Array.isArray(acts) ? acts : [])) {
+    const sport = a.sport_type || a.type;
+    if (!['Run', 'TrailRun', 'VirtualRun'].includes(sport)) continue;
+    const dist = Number(a.distance), time = Number(a.moving_time);
+    if (!(dist >= 100 && dist <= 250000 && time >= 30 && time <= 864000)) continue;
+    const ext = 'strava:' + Number(a.id);
+    const dup = await env.DB.prepare('SELECT id FROM app_workouts WHERE user_id = ? AND data LIKE ?').bind(u.id, '%"ext":"' + ext + '"%').first();
+    if (dup || count >= 2000) continue;
+    const day = /^\d{4}-\d{2}-\d{2}/.test(String(a.start_date_local)) ? String(a.start_date_local).slice(0, 10) : new Date().toISOString().slice(0, 10);
+    const data = { dist_m: Math.round(dist), time_s: Math.round(time), type: a.workout_type === 1 ? 'race' : 'easy', hr: a.average_heartrate ? Math.max(40, Math.min(230, Math.round(Number(a.average_heartrate)))) : null, src: 'strava', ext, est: true };
+    await env.DB.prepare('INSERT INTO app_workouts (user_id, kind, day, title, duration_min, srpe, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .bind(u.id, 'run', day, clean(a.name, 60) || null, Math.max(1, Math.round(time / 60)), 5, JSON.stringify(data)).run();
+    added++; count++;
+  }
+  await env.DB.prepare('UPDATE app_strava SET last_sync = ? WHERE user_id = ?').bind(Math.floor(Date.now() / 1000), u.id).run();
+  return json({ ok: true, added });
+}
+async function stravaDisconnect(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const row = await env.DB.prepare('SELECT * FROM app_strava WHERE user_id = ?').bind(u.id).first();
+  if (row && stravaReady(env)) {
+    try { await fetch('https://www.strava.com/oauth/deauthorize', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ access_token: await stravaToken(env, row) }).toString() }); } catch (e) { /* on supprime quand meme */ }
+  }
+  await env.DB.prepare('DELETE FROM app_strava WHERE user_id = ?').bind(u.id).run();
+  return json({ ok: true });
+}
+
 async function appLogout(request, env) {
   const raw = getCookie(request, APP_COOKIE);
   if (raw && /^[0-9a-f]{64}$/.test(raw)) await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await sha256hex(raw)).run();
@@ -752,12 +917,19 @@ export async function onRequest(context) {
       if (origin && new URL(origin).host !== new URL(request.url).host) throw new HttpError(403, 'Origine refusee.');
     }
     if (method === 'GET' && path === '/me') return await me(request, env);
+    { const fm = method === 'GET' && path.match(/^\/file\/(\d+)$/); if (fm) return await downloadFile(request, env, parseInt(fm[1], 10)); }
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
+    if (method === 'GET' && path === '/app/strava/connect') return await stravaConnect(request, env);
+    if (method === 'GET' && path === '/app/strava/callback') return await stravaCallback(request, env);
     if (method === 'GET' && path === '/app/records') return await appRecords(request, env);
     if (method === 'GET' && path === '/app/workouts') return await appWorkouts(request, env);
     if (method === 'GET' && path === '/reviews') return await publicReviews(env);
+    if (method === 'POST' && path === '/admin/file-upload') return await adminFileUpload(request, env);
     if (method === 'POST') {
+      if (path === '/admin/file-del') return await adminFileDel(request, env);
       if (path === '/app/login') return await appLogin(request, env);
+      if (path === '/app/strava/sync') return await stravaSync(request, env);
+      if (path === '/app/strava/disconnect') return await stravaDisconnect(request, env);
       if (path === '/app/logout') return await appLogout(request, env);
       if (path === '/app/profile') return await appProfile(request, env);
       if (path === '/app/workout') return await appWorkoutAdd(request, env);
