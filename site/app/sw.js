@@ -1,6 +1,6 @@
 /* Service worker : garde l'application utilisable hors connexion (fichiers de l'app seulement, jamais l'API). */
-const V = 'hybride-app-v4';
-const SHELL = ['./', 'app.css', 'app.js', 'i18n.js', 'i18n-tools.js', 'i18n-train.js', 'i18n-nutri.js', 'tools-math.js', 'ui.js', 'importers.js', 'tools.js', 'train.js', 'nutri.js', 'fonts/inter-latin-wght-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'fonts/barlow-condensed-latin-800-italic.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const V = 'hybride-app-v5';
+const SHELL = ['./', 'app.css', 'app.js', 'i18n.js', 'i18n-tools.js', 'i18n-train.js', 'i18n-nutri.js', 'tools-math.js', 'ui.js', 'importers.js', 'tools.js', 'train.js', 'nutri.js', 'evo.js', 'remind.js', 'fonts/inter-latin-wght-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'fonts/barlow-condensed-latin-800-italic.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -9,4 +9,15 @@ self.addEventListener('fetch', (e) => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin || !u.pathname.startsWith('/app/')) return;
   e.respondWith(fetch(r).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(V).then((c) => c.put(r, cp)); } return res; }).catch(() => caches.match(r).then((m) => m || caches.match('./'))));
+});
+
+/* Rappels : notification sans contenu envoyee par le serveur a l'heure choisie */
+self.addEventListener('push', (e) => {
+  const l = (self.navigator.language || 'fr').slice(0, 2);
+  const T = { fr: 'Pense à remplir ta journée : repas, eau, sommeil, séance.', en: 'Remember to fill in your day: meals, water, sleep, workout.', es: 'Acuérdate de rellenar tu día: comidas, agua, sueño, sesión.' };
+  e.waitUntil(self.registration.showNotification('Sportif Hybride', { body: T[l] || T.fr, icon: '/app/icons/icon-192.png', badge: '/app/icons/icon-192.png', tag: 'hc-reminder', renotify: true }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((cs) => { for (const c of cs) { if (c.url.includes('/app/') && 'focus' in c) return c.focus(); } return self.clients.openWindow('/app/'); }));
 });

@@ -25,6 +25,23 @@ function bar(label,v,max,color,unit){
   return '<div class="mbar" style="--c:'+color+';--w:'+(p*100).toFixed(0)+'%"><div class="mh"><span>'+esc(label)+'</span><b>'+Math.round(v)+'<small class="muted"> / '+Math.round(max)+' '+unit+'</small></b></div><div class="tr"><i></i></div></div>';
 }
 function mealLabel(m){return m.label}
+var MIC=[['fiber','mi_fiber','g',30],['sugar','mi_sugar','g',50],['sodium','mi_sodium','mg',2300],['potassium','mi_potassium','mg',3500],['calcium','mi_calcium','mg',1000],['iron','mi_iron','mg',14],['vitc','mi_vitc','mg',90]];
+function exOf(m){try{return m.extra?JSON.parse(m.extra):{}}catch(e){return {}}}
+function microsLine(ex){return MIC.filter(function(x){return ex[x[0]]>0}).map(function(x){return t(x[1])+' '+T().nf(ex[x[0]],ex[x[0]]%1?1:0)+' '+x[2]}).join(' · ')}
+function water(d){return E.filter(function(e){return e.kind==='water'&&e.day===d})}
+function waterTotal(d){return water(d).reduce(function(a,w){return a+(w.value||0)},0)}
+function waterTarget(){var u=A.user()||{};return Math.max(1500,Math.round((+u.poids||70)*35/50)*50)}
+function microCard(d){
+  var sum={},any=false;meals(d).forEach(function(m){var ex=exOf(m);Object.keys(ex).forEach(function(k){sum[k]=(sum[k]||0)+ex[k];any=true})});
+  if(!any)return '';
+  return '<div class="sechead"><h2>'+esc(t('mi_title'))+'</h2></div><div class="card">'+MIC.filter(function(x){return sum[x[0]]>0}).map(function(x){return bar(t(x[1]),sum[x[0]],x[3],'#9a8cff',x[2])}).join('')+'<p class="small muted" style="margin:14px 0 0">'+esc(t('mi_note'))+'</p></div>';
+}
+function waterCard(d){
+  var tot=waterTotal(d),tg=waterTarget(),nfn=T().nf;
+  return '<div class="sechead"><h2>'+esc(t('wa_title'))+'</h2></div><div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-family:var(--disp);font-size:30px;color:#42b8ff">'+nfn(tot/1000,2)+' <small class="muted">/ '+nfn(tg/1000,2)+' L</small></b></div>'
+   +'<div class="mbar" style="--c:#42b8ff;--w:'+(Math.min(1,tot/tg)*100).toFixed(0)+'%;margin:10px 0 14px"><div class="tr"><i></i></div></div>'
+   +'<div class="chips"><button type="button" class="chip" data-wa="250">+250 ml</button><button type="button" class="chip" data-wa="500">+500 ml</button><button type="button" class="chip" data-wa="other">'+esc(t('wa_other'))+'</button>'+(water(d).length?'<button type="button" class="chip" data-wa="undo" aria-label="undo">'+ic('left',14)+' '+esc(t('wa_undo'))+'</button>':'')+'</div></div>';
+}
 function view(){
   if(!day)day=today();
   var tg=target(),s=tot(day),left=tg.kcal-s.kcal,td=today(),nf=T().nf;
@@ -37,9 +54,10 @@ function view(){
   h+='<div class="sechead"><h2>'+esc(t('nu_meal'))+'</h2></div>';
   if(failed)h+='<p class="muted">'+esc(t('net_err'))+'</p>';
   else if(!ms.length)h+='<p class="muted">'+esc(t('nu_none'))+'</p>';
-  else h+=ms.map(function(m){return '<div class="item meal"><span class="ib">'+ic('food',20)+'</span><span class="tx"><b>'+esc(mealLabel(m))+'</b><span>'+Math.round(m.kcal)+' kcal'+((m.p||m.c||m.f)?' · P '+Math.round(m.p)+' · G '+Math.round(m.c)+' · L '+Math.round(m.f):'')+'</span></span><button class="iconbtn" type="button" data-nd-del="'+m.id+'" aria-label="x">'+ic('trash',18)+'</button></div>'}).join('');
+  else h+=ms.map(function(m){return '<div class="item meal"><span class="ib">'+ic('food',20)+'</span><span class="tx"><b>'+esc(mealLabel(m))+'</b><span>'+Math.round(m.kcal)+' kcal'+((m.p||m.c||m.f)?' · P '+Math.round(m.p)+' · G '+Math.round(m.c)+' · L '+Math.round(m.f):'')+'</span>'+(m.extra?'<span class="small muted" style="white-space:normal;margin-top:2px">'+esc(microsLine(exOf(m)))+'</span>':'')+'</span><button class="iconbtn" type="button" data-nd-del="'+m.id+'" aria-label="x">'+ic('trash',18)+'</button></div>'}).join('');
   if(ms.length){var wa='https://wa.me/33767927163?text='+encodeURIComponent(t('nu_wa_msg')+'\n'+ms.map(function(m){return '- '+m.label+' : '+Math.round(m.kcal)+' kcal'}).join('\n')+'\nTotal : '+Math.round(s.kcal)+' kcal');
     h+='<a class="chip" style="margin-top:12px" href="'+wa+'" target="_blank" rel="noopener">'+esc(t('nu_wa'))+'</a>'}
+  h+=microCard(day)+waterCard(day);
   var ws=weights();
   h+='<div class="sechead"><h2>'+esc(t('w_title'))+'</h2></div><div class="card">';
   if(!ws.length)h+='<p class="muted" style="margin:0 0 12px">'+esc(t('w_none'))+'</p>';
@@ -56,31 +74,68 @@ function view(){
 }
 function homeCard(){
   var tg=target(),s=tot(today()),p=Math.min(1,s.kcal/tg.kcal);
-  return '<div class="sechead"><h2>'+esc(t('hn_nutri'))+'</h2></div><button class="card hcard" type="button" data-go="nutri" style="color:inherit"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-family:var(--disp);font-size:26px">'+Math.round(s.kcal)+' <small class="muted">/ '+tg.kcal+' kcal</small></b><span class="pill">'+esc(t('hn_add'))+'</span></div><div class="pb" style="--w:'+(p*100).toFixed(0)+'%"><i></i></div></button>';
+  return '<div class="sechead"><h2>'+esc(t('hn_nutri'))+'</h2></div><button class="card hcard" type="button" data-go="nutri" style="color:inherit"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-family:var(--disp);font-size:26px">'+Math.round(s.kcal)+' <small class="muted">/ '+tg.kcal+' kcal</small></b><span class="pill">'+esc(t('hn_add'))+'</span></div><div class="pb" style="--w:'+(p*100).toFixed(0)+'%"><i></i></div><div class="small muted" style="margin-top:10px">'+ic('food',14)+' '+t('wa_title')+' : '+T().nf(waterTotal(today())/1000,2)+' / '+T().nf(waterTarget()/1000,2)+' L</div></button>';
 }
 function closeSheet(){if(sheet){sheet.close();sheet=null}}
+function scanFetch(init){
+  return fetch('/api/app/meal-scan',Object.assign({method:'POST',credentials:'same-origin'},init)).then(function(r){return r.json().catch(function(){return{error:'?'}}).then(function(d){if(!r.ok)throw new Error(d.error||'?');return d})});
+}
+function shrink(file){
+  return new Promise(function(ok,ko){
+    var img=new Image(),url=URL.createObjectURL(file);
+    img.onload=function(){var m=1024,k=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(function(b){b?ok({blob:b,url:c.toDataURL('image/jpeg',0.5)}):ko(new Error('img'))},'image/jpeg',0.82)};
+    img.onerror=function(){URL.revokeObjectURL(url);ko(new Error('img'))};img.src=url;
+  });
+}
 function openAdd(kind){
+  if(kind==='add')kind='meal';
   if(sheet)return;sheet=T().openSheet(false,'nus');
-  var isW=kind==='weight',d=day||today(),h='<div class="grab"></div><div class="sh-head"><h2>'+esc(isW?t('w_add'):t('nu_add'))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>';
-  if(isW)h+='<div class="field"><label for="nv">'+esc(t('poids'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.1" value="'+esc((A.user()||{}).poids||'')+'"></div><div class="field"><label for="nd">'+esc(t('w_date'))+'</label><input id="nd" type="date" max="'+today()+'" value="'+d+'"></div>';
-  else h+='<div class="chips sm" id="nq">'+['bf','lu','di','sn'].map(function(k){return '<button type="button" class="chip" data-q="'+k+'">'+esc(t('q_'+k))+'</button>'}).join('')+'</div><div class="field"><label for="nl">'+esc(t('nu_name'))+'</label><input id="nl" type="text" maxlength="40"></div><div class="field"><label for="nk">'+esc(t('nu_cal'))+'</label><input id="nk" type="number" inputmode="numeric" min="0"></div><label class="lbl" style="display:block;margin:6px 0">'+esc(t('nu_macros'))+'</label><div class="row3"><input id="np" type="number" inputmode="decimal" placeholder="'+esc(t('nu_p'))+'"><input id="nc" type="number" inputmode="decimal" placeholder="'+esc(t('nu_c'))+'"><input id="nf" type="number" inputmode="decimal" placeholder="'+esc(t('nu_f'))+'"></div>';
-  h+='<button class="btn" type="button" id="nsave" style="margin-top:14px">'+esc(isW?t('save'):t('nu_save'))+'</button><div class="err" id="nerr"></div>';
+  var d=day||today(),h='<div class="grab"></div><div class="sh-head"><h2>'+esc(t({weight:'w_add',sleep:'sl_add',water:'wa_other'}[kind]||'nu_add'))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>',extra={};
+  if(kind==='weight')h+='<div class="field"><label for="nv">'+esc(t('poids'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.1" value="'+esc((A.user()||{}).poids||'')+'"></div>';
+  else if(kind==='sleep')h+='<div class="field"><label for="nv">'+esc(t('sl_hours'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.25" min="0" max="16" placeholder="7,5"></div>';
+  else if(kind==='water')h+='<div class="field"><label for="nv">'+esc(t('wa_ml'))+'</label><input id="nv" type="number" inputmode="numeric" step="50" min="50" max="5000" placeholder="330"></div>';
+  if(kind!=='meal')h+='<div class="field"><label for="nd">'+esc(t('w_date'))+'</label><input id="nd" type="date" max="'+today()+'" value="'+d+'"></div>';
+  else h+='<div class="row2" style="margin-bottom:10px"><label class="btn alt sm" style="cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;width:100%">'+ic('plus',16)+' '+esc(t('sc_photo'))+'<input id="nph" type="file" accept="image/*" hidden></label><button type="button" class="btn alt sm" id="ndbtn" style="width:100%">'+esc(t('sc_describe'))+'</button></div>'
+   +'<div id="ndesc" hidden><div class="field"><label for="ndt">'+esc(t('sc_desc_l'))+'</label><textarea id="ndt" rows="3" maxlength="600" placeholder="'+esc(t('sc_desc_ph'))+'"></textarea></div><button type="button" class="btn sm" id="ndgo" style="margin-bottom:10px">'+esc(t('sc_analyse'))+'</button></div>'
+   +'<div id="nsc" class="small" style="margin:0 0 10px"></div><div id="nit" class="small muted" style="margin:0 0 10px"></div>'
+   +'<div class="chips sm" id="nq">'+['bf','lu','di','sn'].map(function(k){return '<button type="button" class="chip" data-q="'+k+'">'+esc(t('q_'+k))+'</button>'}).join('')+'</div><div class="field"><label for="nl">'+esc(t('nu_name'))+'</label><input id="nl" type="text" maxlength="40"></div><div class="field"><label for="nk">'+esc(t('nu_cal'))+'</label><input id="nk" type="number" inputmode="numeric" min="0"></div><label class="lbl" style="display:block;margin:6px 0">'+esc(t('nu_macros'))+'</label><div class="row3"><input id="np" type="number" inputmode="decimal" placeholder="'+esc(t('nu_p'))+'"><input id="nc" type="number" inputmode="decimal" placeholder="'+esc(t('nu_c'))+'"><input id="nf" type="number" inputmode="decimal" placeholder="'+esc(t('nu_f'))+'"></div><div id="nmi" class="small muted" style="margin-top:10px"></div>';
+  h+='<button class="btn" type="button" id="nsave" style="margin-top:14px">'+esc(kind==='meal'?t('nu_save'):t('save'))+'</button><div class="err" id="nerr"></div>';
   sheet.sh.innerHTML=h;sheet.bg.onclick=closeSheet;
+  function status(m,err){var e=$('nsc');if(e){e.textContent=m;e.style.color=err?'#ff7b85':'var(--mut)'}}
+  function apply(r){
+    $('nl').value=r.name||'';$('nk').value=Math.round(r.kcal)||'';$('np').value=r.p||'';$('nc').value=r.c||'';$('nf').value=r.f||'';extra=r.extra||{};
+    $('nit').textContent=(r.items&&r.items.length)?r.items.map(function(i){return i.n+(i.g?' '+Math.round(i.g)+' g':'')}).join(' · '):'';
+    $('nmi').textContent=Object.keys(extra).length?microsLine(extra):'';status(t('sc_done'));
+  }
+  function wrap(p){status(t('sc_wait'));var b=$('nsave');b.disabled=true;p.then(apply).catch(function(x){status((x instanceof TypeError)?t('net_err'):x.message,true)}).then(function(){b.disabled=false})}
+  var ph=$('nph');if(ph)ph.onchange=function(){var f=ph.files&&ph.files[0];if(!f)return;status(t('sc_wait'));shrink(f).then(function(r){wrap(scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob}))}).catch(function(){status(t('sc_badimg'),true)})};
+  var db=$('ndbtn');if(db)db.onclick=function(){$('ndesc').hidden=!$('ndesc').hidden;if(!$('ndesc').hidden)$('ndt').focus()};
+  var dg=$('ndgo');if(dg)dg.onclick=function(){var v=$('ndt').value.trim();if(v.length<3)return status(t('sc_desc_l'),true);wrap(scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({text:v})}))};
   sheet.sh.onclick=function(e){
     if(e.target.closest('[data-x]'))return closeSheet();
     var q=e.target.closest('[data-q]');if(q){$('nl').value=q.textContent;[].forEach.call(q.parentNode.children,function(c){c.classList.toggle('on',c===q)});return}
     if(!e.target.closest('#nsave'))return;
     var er=$('nerr'),b=$('nsave'),body;er.textContent='';
-    if(isW){var v=parseFloat(String($('nv').value).replace(',','.'));if(!(v>=25&&v<=300))return er.textContent=t('w_err');body={kind:'weight',value:v,day:$('nd').value||d}}
-    else{var g=function(i){return parseFloat(String($(i).value).replace(',','.'))||0},k=g('nk'),p=g('np'),c=g('nc'),f=g('nf');if(!(k>0||p>0||c>0||f>0))return er.textContent=t('nu_err');body={kind:'meal',label:$('nl').value,kcal:k,p:p,c:c,f:f,day:d}}
+    if(kind==='meal'){var g=function(i){return parseFloat(String($(i).value).replace(',','.'))||0},k=g('nk'),p=g('np'),c=g('nc'),f=g('nf');if(!(k>0||p>0||c>0||f>0))return er.textContent=t('nu_err');body={kind:'meal',label:$('nl').value,kcal:k,p:p,c:c,f:f,extra:extra,day:d}}
+    else{var v=parseFloat(String($('nv').value).replace(',','.'));
+      if(kind==='weight'){if(!(v>=25&&v<=300))return er.textContent=t('w_err')}
+      else if(kind==='sleep'){if(!(v>0&&v<=16))return er.textContent=t('sl_err')}
+      else if(!(v>=50&&v<=5000))return er.textContent=t('wa_err');
+      body={kind:kind,value:v,day:$('nd').value||d}}
     b.disabled=true;
-    A.api('app/nutri-add',body).then(function(r){closeSheet();if(isW&&r.poids){var u=A.user();if(u)u.poids=r.poids}A.toast(t(isW?'w_saved':'saved'));return load()}).then(A.refresh).catch(function(x){b.disabled=false;er.textContent=(x instanceof TypeError)?t('net_err'):x.message});
+    A.api('app/nutri-add',body).then(function(r){closeSheet();if(kind==='weight'&&r.poids){var u=A.user();if(u)u.poids=r.poids}A.toast(t(kind==='weight'?'w_saved':'saved'));return load()}).then(A.refresh).catch(function(x){b.disabled=false;er.textContent=(x instanceof TypeError)?t('net_err'):x.message});
   };
 }
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-nd]'),function(b){b.onclick=function(){var n=T().addDays(T().pd(day||today()),+b.dataset.nd),y=T().ymd(n);if(y<=today()){day=y;A.refresh()}}});
   [].forEach.call(root.querySelectorAll('[data-nu]'),function(b){b.onclick=function(){openAdd(b.dataset.nu)}});
+  [].forEach.call(root.querySelectorAll('[data-wa]'),function(b){b.onclick=function(){
+    var v=b.dataset.wa;
+    if(v==='other')return openAdd('water');
+    if(v==='undo'){var l=water(day||today())[0];if(l)A.api('app/nutri-del',{id:l.id}).then(load).then(A.refresh);return}
+    A.api('app/nutri-add',{kind:'water',value:+v,day:day||today()}).then(load).then(A.refresh).catch(function(){A.toast(t('net_err'))});
+  }});
   [].forEach.call(root.querySelectorAll('[data-nd-del]'),function(b){b.onclick=function(){A.api('app/nutri-del',{id:+b.dataset.ndDel}).then(load).then(A.refresh).catch(function(){A.toast(t('net_err'))})}});
 }
-window.HC_NUTRI={view:view,home:homeCard,bind:bind,load:load,ready:ready,reset:reset};
+window.HC_NUTRI={view:view,home:homeCard,bind:bind,load:load,ready:ready,reset:reset,data:function(){return E},openAdd:openAdd,weights:weights,water:waterTotal,waterTarget:waterTarget};
 })();

@@ -593,6 +593,7 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)",
   "CREATE TABLE IF NOT EXISTS app_nutrition (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, label TEXT, kcal REAL, p REAL, c REAL, f REAL, value REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_nutrition_user ON app_nutrition(user_id, day)",
+  "CREATE TABLE IF NOT EXISTS app_reminders (user_id INTEGER PRIMARY KEY, tz TEXT, times TEXT NOT NULL DEFAULT '[]', sub TEXT, enabled INTEGER NOT NULL DEFAULT 1, last_sent TEXT)",
   "CREATE TABLE IF NOT EXISTS app_strava (user_id INTEGER PRIMARY KEY, athlete_id INTEGER, access_enc TEXT NOT NULL, refresh_enc TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, last_sync INTEGER)",
   "CREATE TABLE IF NOT EXISTS app_workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, title TEXT, duration_min INTEGER, srpe REAL, data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_workouts_user ON app_workouts(user_id, day)",
@@ -620,6 +621,7 @@ async function ensureSchema(env) {
   try {
     await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
     try { await env.DB.prepare('ALTER TABLE reviews ADD COLUMN sport TEXT').run(); } catch (e) { /* colonne deja presente */ }
+    try { await env.DB.prepare('ALTER TABLE app_nutrition ADD COLUMN extra TEXT').run(); } catch (e) { /* colonne deja presente */ }
     const seed = await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('seed_ledger_v68', '1')").run();
     if (seed.meta && seed.meta.changes === 1) await env.DB.prepare('INSERT INTO ledger (label, amount_eur, day) VALUES (?, ?, ?)').bind('Site Pro + vendu avant la mise en ligne de l’administration', 140, '2026-11-21').run();
     schemaReady = true;
@@ -683,14 +685,14 @@ async function appMe(request, env) {
 async function appNutri(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
-  const { results } = await env.DB.prepare("SELECT id, kind, day, label, kcal, p, c, f, value FROM app_nutrition WHERE user_id = ? AND day >= date('now', '-200 days') ORDER BY day DESC, id DESC LIMIT 900").bind(u.id).all();
+  const { results } = await env.DB.prepare("SELECT id, kind, day, label, kcal, p, c, f, value, extra FROM app_nutrition WHERE user_id = ? AND day >= date('now', '-200 days') ORDER BY day DESC, id DESC LIMIT 900").bind(u.id).all();
   return json({ entries: results });
 }
 async function appNutriAdd(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const b = await readBody(request);
-  const kind = ['meal', 'weight'].includes(b.kind) ? b.kind : '';
+  const kind = ['meal', 'weight', 'water', 'sleep'].includes(b.kind) ? b.kind : '';
   if (!kind) throw new HttpError(400, 'Type invalide.');
   const today = new Date().toISOString().slice(0, 10);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : today;
@@ -706,10 +708,25 @@ async function appNutriAdd(request, env) {
     if (last && last.d === day) await env.DB.prepare('UPDATE app_users SET poids = ? WHERE id = ?').bind(v, u.id).run();
     return json({ ok: true, id: r.meta.last_row_id, poids: v });
   }
+  if (kind === 'water') {
+    const ml = Math.round(Number(String(b.value).replace(',', '.')));
+    if (!(ml >= 50 && ml <= 5000)) throw new HttpError(400, 'Quantite invalide.');
+    const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, value) VALUES (?, ?, ?, ?)').bind(u.id, 'water', day, ml).run();
+    return json({ ok: true, id: r.meta.last_row_id });
+  }
+  if (kind === 'sleep') {
+    const h = Math.round(Number(String(b.value).replace(',', '.')) * 10) / 10;
+    if (!(h > 0 && h <= 16)) throw new HttpError(400, 'Duree invalide.');
+    await env.DB.prepare("DELETE FROM app_nutrition WHERE user_id = ? AND kind = 'sleep' AND day = ?").bind(u.id, day).run();
+    const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, value) VALUES (?, ?, ?, ?)').bind(u.id, 'sleep', day, h).run();
+    return json({ ok: true, id: r.meta.last_row_id });
+  }
   const kcal = num(b.kcal, 5000), p = num(b.p, 500), c = num(b.c, 800), f = num(b.f, 500);
   if (!(kcal > 0 || p > 0 || c > 0 || f > 0)) throw new HttpError(400, 'Indique les calories ou les macros.');
-  const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, label, kcal, p, c, f) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(u.id, 'meal', day, clean(b.label, 40) || 'Repas', kcal || Math.round(p * 4 + c * 4 + f * 9), p, c, f).run();
+  const ex = {};
+  if (b.extra && typeof b.extra === 'object') for (const [k, mx] of Object.entries(MICROS)) { const v = num(b.extra[k], mx); if (v > 0) ex[k] = v; }
+  const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, label, kcal, p, c, f, extra) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(u.id, 'meal', day, clean(b.label, 40) || 'Repas', kcal || Math.round(p * 4 + c * 4 + f * 9), p, c, f, Object.keys(ex).length ? JSON.stringify(ex) : null).run();
   return json({ ok: true, id: r.meta.last_row_id });
 }
 async function appNutriDel(request, env) {
@@ -718,6 +735,140 @@ async function appNutriDel(request, env) {
   const b = await readBody(request);
   await env.DB.prepare('DELETE FROM app_nutrition WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
   return json({ ok: true });
+}
+
+/* ---------- nutrition v2 : scan IA, rappels ---------- */
+const MICROS = { fiber: 200, sugar: 800, sodium: 20000, potassium: 10000, calcium: 5000, iron: 200, vitc: 3000 };
+function jsonFromText(t) {
+  const m = String(t || '').match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try { return JSON.parse(m[0]); } catch (e) { return null; }
+}
+function aiText(r) {
+  if (!r) return '';
+  if (typeof r === 'string') return r;
+  if (typeof r.response === 'string') return r.response;
+  if (r.response && typeof r.response === 'object') return JSON.stringify(r.response);
+  if (r.result && typeof r.result.response === 'string') return r.result.response;
+  const c = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
+  return typeof c === 'string' ? c : '';
+}
+async function appMealScan(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  if (!env.AI) throw new HttpError(503, "Le scan par intelligence artificielle n'est pas encore active.");
+  const ct = request.headers.get('content-type') || '';
+  let image = '', text = '';
+  if (ct.includes('application/json')) {
+    const b = await readBody(request);
+    text = clean(b.text, 600);
+    if (text.length < 3) throw new HttpError(400, 'Decris ton repas.');
+  } else if (/^image\/(jpeg|png|webp)$/.test(ct)) {
+    const buf = new Uint8Array(await request.arrayBuffer());
+    if (buf.length < 500 || buf.length > 2_500_000) throw new HttpError(400, 'Photo trop lourde ou invalide.');
+    let bin = ''; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+    image = 'data:' + ct + ';base64,' + btoa(bin);
+  } else throw new HttpError(415, 'Format invalide.');
+  const day = new Date().toISOString().slice(0, 10), qk = 'scan:' + u.id + ':' + day;
+  const q = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(qk).first();
+  if ((parseInt(q && q.value, 10) || 0) >= 30) throw new HttpError(429, 'Limite de 30 analyses par jour atteinte.');
+  await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1').bind(qk, '1').run();
+  const ask = 'You are a sports nutritionist. Estimate the nutrition of ' + (image ? 'the meal in the photo' : 'this meal: "' + text + '"') + ', for the whole portion. Reply with ONLY one JSON object, no other text: {"name":"short meal name in French","kcal":0,"p":0,"c":0,"f":0,"fiber":0,"sugar":0,"sodium":0,"potassium":0,"calcium":0,"iron":0,"vitc":0,"items":[{"n":"food in French","g":0}]} . Units: kcal, p/c/f/fiber/sugar in grams, sodium/potassium/calcium in mg, iron/vitc in mg. If there is no food, reply {"error":"no_food"}.';
+  let out = '';
+  const tries = image
+    ? [['@cf/google/gemma-3-12b-it', { messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: image } }] }], max_tokens: 700 }],
+       ['@cf/meta/llama-3.2-11b-vision-instruct', { messages: [{ role: 'user', content: ask }], image, max_tokens: 700 }]]
+    : [['@cf/google/gemma-3-12b-it', { messages: [{ role: 'user', content: ask }], max_tokens: 700 }],
+       ['@cf/meta/llama-3.1-8b-instruct', { messages: [{ role: 'user', content: ask }], max_tokens: 700 }]];
+  for (const [model, input] of tries) {
+    try { out = aiText(await env.AI.run(model, input)); if (jsonFromText(out)) break; } catch (e) { console.error('scan', model, e && e.message); }
+  }
+  const j = jsonFromText(out);
+  if (!j) throw new HttpError(502, "L'analyse n'a pas abouti. Reessaie ou saisis le repas a la main.");
+  if (j.error) throw new HttpError(422, 'Aucun aliment detecte sur la photo.');
+  const n = (v, mx) => Math.max(0, Math.min(mx, Math.round((Number(String(v).replace(',', '.')) || 0) * 10) / 10));
+  const extra = {}; for (const [k, mx] of Object.entries(MICROS)) { const v = n(j[k], mx); if (v > 0) extra[k] = v; }
+  const items = Array.isArray(j.items) ? j.items.slice(0, 12).map((i) => ({ n: clean(i && i.n, 40), g: n(i && i.g, 3000) })).filter((i) => i.n) : [];
+  const p = n(j.p, 500), c = n(j.c, 800), f = n(j.f, 500);
+  const kcal = n(j.kcal, 5000) || Math.round(p * 4 + c * 4 + f * 9);
+  if (!(kcal > 0)) throw new HttpError(502, "L'analyse n'a pas abouti. Reessaie ou saisis le repas a la main.");
+  return json({ ok: true, name: clean(j.name, 40) || 'Repas', kcal, p, c, f, extra, items });
+}
+
+/* rappels : notifications push (sans contenu) envoyees par la tache planifiee */
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function vapid(env) {
+  let pub = await env.DB.prepare("SELECT value FROM settings WHERE key = 'vapid_pub'").first();
+  let enc = await env.DB.prepare("SELECT value FROM settings WHERE key = 'vapid_priv'").first();
+  if (!pub || !enc) {
+    const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const rawPub = b64u(await crypto.subtle.exportKey('raw', kp.publicKey));
+    const sealed = await sealTok(env, JSON.stringify(await crypto.subtle.exportKey('jwk', kp.privateKey)));
+    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid_pub', ?)").bind(rawPub).run();
+    await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('vapid_priv', ?)").bind(sealed).run();
+    pub = await env.DB.prepare("SELECT value FROM settings WHERE key = 'vapid_pub'").first();
+    enc = await env.DB.prepare("SELECT value FROM settings WHERE key = 'vapid_priv'").first();
+  }
+  return { pub: pub.value, jwk: JSON.parse(await openTok(env, enc.value)) };
+}
+async function sendPush(env, v, sub) {
+  const aud = new URL(sub.endpoint).origin;
+  const enc = (o) => b64u(new TextEncoder().encode(JSON.stringify(o)));
+  const head = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://sportifhybride.com' });
+  const key = await crypto.subtle.importKey('jwk', v.jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+  const sig = b64u(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, new TextEncoder().encode(head)));
+  const r = await fetch(sub.endpoint, { method: 'POST', headers: { TTL: '7200', Urgency: 'normal', Authorization: 'vapid t=' + head + '.' + sig + ', k=' + v.pub } });
+  return r.status;
+}
+const okTz = (tz) => { try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; } catch (e) { return false; } };
+const okEndpoint = (e) => { try { const h = new URL(e); return h.protocol === 'https:' && h.hostname.length > 3; } catch (x) { return false; } };
+async function appRemindersGet(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const r = await env.DB.prepare('SELECT tz, times, sub, enabled FROM app_reminders WHERE user_id = ?').bind(u.id).first();
+  const v = await vapid(env);
+  let times = []; try { times = JSON.parse((r && r.times) || '[]'); } catch (e) { /* vide */ }
+  return json({ times, tz: (r && r.tz) || '', enabled: r ? !!r.enabled : true, push: !!(r && r.sub), key: v.pub });
+}
+async function appRemindersSet(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const times = [...new Set((Array.isArray(b.times) ? b.times : []).map(String).filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t)))].sort().slice(0, 5);
+  const tz = okTz(String(b.tz || '')) ? String(b.tz) : 'Europe/Paris';
+  let sub = undefined;
+  if (b.sub === null) sub = null;
+  else if (b.sub && okEndpoint(b.sub.endpoint)) sub = JSON.stringify({ endpoint: b.sub.endpoint });
+  const cur = await env.DB.prepare('SELECT sub FROM app_reminders WHERE user_id = ?').bind(u.id).first();
+  const subv = sub === undefined ? (cur ? cur.sub : null) : sub;
+  await env.DB.prepare('INSERT INTO app_reminders (user_id, tz, times, sub, enabled) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET tz = excluded.tz, times = excluded.times, sub = excluded.sub, enabled = excluded.enabled')
+    .bind(u.id, tz, JSON.stringify(times), subv, b.enabled === false ? 0 : 1).run();
+  return json({ ok: true, times, push: !!subv });
+}
+export async function runReminders(env, now = new Date()) {
+  if (!env.DB) return { sent: 0 };
+  await ensureSchema(env);
+  const { results } = await env.DB.prepare('SELECT user_id, tz, times, sub, last_sent FROM app_reminders WHERE enabled = 1 AND sub IS NOT NULL').all();
+  if (!results.length) return { sent: 0 };
+  const v = await vapid(env);
+  let sent = 0;
+  for (const r of results) {
+    try {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: r.tz || 'Europe/Paris', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(now).map((x) => [x.type, x.value]));
+      const nowMin = (parseInt(parts.hour, 10) % 24) * 60 + parseInt(parts.minute, 10), date = parts.year + '-' + parts.month + '-' + parts.day;
+      let times = []; try { times = JSON.parse(r.times || '[]'); } catch (e) { /* vide */ }
+      for (const t of times) {
+        const tm = parseInt(t.slice(0, 2), 10) * 60 + parseInt(t.slice(3), 10), key = date + ' ' + t;
+        if (nowMin - tm >= 0 && nowMin - tm < 10 && r.last_sent !== key) {
+          const st = await sendPush(env, v, JSON.parse(r.sub));
+          if (st === 404 || st === 410) await env.DB.prepare('UPDATE app_reminders SET sub = NULL WHERE user_id = ?').bind(r.user_id).run();
+          else { await env.DB.prepare('UPDATE app_reminders SET last_sent = ? WHERE user_id = ?').bind(key, r.user_id).run(); sent++; }
+          break;
+        }
+      }
+    } catch (e) { console.error('reminder', r.user_id, e && e.message); }
+  }
+  return { sent };
 }
 /* ---------- Strava (connexion optionnelle) ---------- */
 const STRAVA_ID = '302276';
@@ -962,6 +1113,7 @@ export async function onRequest(context) {
     { const fm = method === 'GET' && path.match(/^\/file\/(\d+)$/); if (fm) return await downloadFile(request, env, parseInt(fm[1], 10)); }
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
     if (method === 'GET' && path === '/app/nutrition') return await appNutri(request, env);
+    if (method === 'GET' && path === '/app/reminders') return await appRemindersGet(request, env);
     if (method === 'GET' && path === '/app/strava/connect') return await stravaConnect(request, env);
     if (method === 'GET' && path === '/app/strava/callback') return await stravaCallback(request, env);
     if (method === 'GET' && path === '/app/records') return await appRecords(request, env);
@@ -971,6 +1123,8 @@ export async function onRequest(context) {
     if (method === 'POST') {
       if (path === '/admin/file-del') return await adminFileDel(request, env);
       if (path === '/app/login') return await appLogin(request, env);
+      if (path === '/app/meal-scan') return await appMealScan(request, env);
+      if (path === '/app/reminders') return await appRemindersSet(request, env);
       if (path === '/app/nutri-add') return await appNutriAdd(request, env);
       if (path === '/app/nutri-del') return await appNutriDel(request, env);
       if (path === '/app/strava/sync') return await stravaSync(request, env);

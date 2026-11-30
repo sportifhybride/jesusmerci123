@@ -75,9 +75,9 @@ function bindLang(redraw){[].forEach.call(root.querySelectorAll('[data-lang]'),f
   var keep=readDraft();setLang(b.dataset.lang);draft=keep;redraw()}})}
 function readDraft(){var g=function(id){var e=document.getElementById(id);return e?e.value:undefined};var o={};var p=g('f_prenom');if(p!==undefined){o.prenom=p;o.age=g('f_age');o.poids=g('f_poids');o.taille=g('f_taille');['sexe','objectif','niveau'].forEach(function(n){var el=root.querySelector('[data-ch="'+n+'"] .on');o[n]=el?el.dataset.v:''});var pc=document.getElementById('f_parent');o.parent_ok=pc?pc.checked:false}return o}
 
-window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},refresh:function(){if(user&&user.complete)app()}};
+window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},refresh:function(){if(user&&user.complete)app()},go:function(tb){tab=tb;tool=null;window.scrollTo(0,0);app()}};
 /* ---------- application ---------- */
-var TABS=[['home','home','t_home'],['train','train','t_train'],['nutri','food','t_nutri'],['tools','tools','t_tools'],['me','user','t_me']];
+var TABS=[['home','home','t_home'],['train','train','t_train'],['nutri','food','t_nutri'],['evo','prog','t_evo'],['tools','tools','t_tools'],['me','user','t_me']];
 function shell(inner){
   return '<main class="screen">'+inner+'</main><nav class="nav"><div class="nav-in">'+TABS.map(function(x){return '<button type="button" data-tab="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'"'+(tab===x[0]?' aria-current="page"':'')+'>'+window.HC_UI.icon(x[1],22)+esc(t(x[2]))+'</button>'}).join('')+'</div></nav>';
 }
@@ -104,7 +104,7 @@ function viewMe(){
    +'<div class="menu"><div class="sechead"><h2>'+esc(t('pf_app'))+'</h2></div>'
    +mrow('edit','user','#35ff84',t('pf_edit'),t('pf_edit_d'))
    +mrow('conn','run','#fc4c02',t('pf_conn'),strava.connected?t('im_connected'):t('pf_conn_d'))
-   +mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+'</div>'
+   +mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+'</div>'
    +'<div class="sechead"><h2>'+esc(t('lang'))+'</h2></div>'+langBar().replace('class="langs"','class="langs" style="justify-content:flex-start;margin-top:0"')+inst
    +'<div class="sechead"><h2>'+esc(t('pf_help'))+'</h2></div><div class="chips"><a class="chip" href="'+WA+'" target="_blank" rel="noopener">'+esc(t('wa'))+'</a><a class="chip" href="'+IG+'" target="_blank" rel="noopener">'+esc(t('insta'))+'</a></div>'
    +'<button class="btn alt" id="out" type="button" style="margin-top:26px">'+esc(t('logout'))+'</button><p class="muted small" style="margin-top:16px">'+esc(t('legal'))+'</p>';
@@ -118,7 +118,7 @@ function openEdit(){
 }
 function app(){
   var X=(tab==='tools'&&tool&&window.HC_TOOLS)?window.HC_TOOLS.open(tool):null;
-  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='nutri'?window.HC_NUTRI.view():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
+  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='nutri'?window.HC_NUTRI.view():tab==='evo'?window.HC_EVO.view():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
   var y=window.scrollY;
   root.innerHTML=shell(inner);
   [].forEach.call(root.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){if(tab!==b.dataset.tab){tab=b.dataset.tab;tool=null;window.scrollTo(0,0)}else if(tab==='tools'&&tool){tool=null}app()}});
@@ -129,8 +129,9 @@ function app(){
   [].forEach.call(root.querySelectorAll('[data-go]'),function(b){b.onclick=function(){tab=b.dataset.go;tool=b.dataset.toolGo||null;window.scrollTo(0,0);app()}});
   if(tab==='home'||tab==='train')window.HC_TRAIN.bind(root);
   if(tab==='nutri')window.HC_NUTRI.bind(root);
+  if(tab==='evo')window.HC_EVO.bind(root);
   if(tab==='me'){
-    [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}}});
+    [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='remind')window.HC_REMIND.open();else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}}});
     [].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){setLang(b.dataset.lang);api('app/profile',Object.assign({},user,{lang:b.dataset.lang,parent_ok:user.parent_ok})).catch(function(){});app()}});
     var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';window.HC_TRAIN.reset();window.HC_NUTRI.reset();start()})};
     var i=document.getElementById('inst');if(i)i.onclick=function(){deferred.prompt();deferred=null;i.hidden=true};

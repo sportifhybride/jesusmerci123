@@ -1,6 +1,6 @@
 // Adaptateur : fait tourner le code serveur existant (functions/api/[[path]].js)
 // dans un Worker Cloudflare. Les autres demandes servent les fichiers du site.
-import { onRequest } from './functions/api/[[path]].js';
+import { onRequest, runReminders } from './functions/api/[[path]].js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -10,5 +10,8 @@ export default {
       return onRequest({ request, env, params: { path }, waitUntil: (p) => ctx.waitUntil(p), data: {} });
     }
     return env.ASSETS.fetch(request);
+  },
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runReminders(env));
   },
 };

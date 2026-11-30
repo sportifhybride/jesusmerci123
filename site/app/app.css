@@ -113,3 +113,7 @@ input:focus,select:focus{outline:none;border-color:var(--sig);box-shadow:0 0 0 3
 .pfhero h1{margin:0 0 6px;font-size:36px}.pfhero .chips{gap:6px}.pfhero .pill{height:26px}
 .badges{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.badge{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:11px;line-height:1.2;color:var(--mut);font-weight:600}.badge .bi{width:54px;height:54px;border-radius:18px;display:grid;place-items:center;background:#0f1514;border:1px solid var(--line);color:var(--dim)}.badge.on{color:var(--bone)}.badge.on .bi{background:rgba(255,180,58,.12);border-color:rgba(255,180,58,.5);color:var(--amb)}
 .menu{margin:0 0 12px}.menu .sec{margin:0 0 8px}
+
+textarea{width:100%;background:#0f1514;border:1px solid var(--line2);border-radius:14px;color:var(--bone);font:inherit;font-size:16px;padding:12px 14px;resize:vertical}
+input[type=time],input[type=date]{width:100%;background:#0f1514;border:1px solid var(--line2);border-radius:14px;color:var(--bone);font:inherit;font-size:16px;padding:0 14px;height:48px;color-scheme:dark}
+.nav button{font-size:9.5px;letter-spacing:-.1px}.nav-in{padding:6px 4px}
