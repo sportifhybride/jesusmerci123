@@ -536,6 +536,9 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS app_users (id INTEGER PRIMARY KEY AUTOINCREMENT, prenom TEXT, age INTEGER, sexe TEXT, poids REAL, taille REAL, objectif TEXT, niveau TEXT, lang TEXT, parent_ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS app_codes (code TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0, user_id INTEGER)",
+  "CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, prenom TEXT NOT NULL, nom TEXT NOT NULL, tel TEXT, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)",
   "CREATE TABLE IF NOT EXISTS orders (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL UNIQUE, user_id INTEGER, produit TEXT NOT NULL, prix_eur INTEGER NOT NULL, methode TEXT, status TEXT NOT NULL DEFAULT 'en_attente', client_prenom TEXT, client_nom TEXT, client_tel TEXT, client_email TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), paid_at TEXT, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL)",
@@ -565,6 +568,102 @@ async function ensureSchema(env) {
 const path_for_log = (r) => { try { return new URL(r.url).pathname; } catch (e) { return ''; } };
 
 /* ---------- point d'entree ---------- */
+/* ---------- application (acces par code) ---------- */
+const APP_COOKIE = 'hc_app';
+const appCookie = (value, maxAge) => `${APP_COOKIE}=${value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+function genAppCode() {
+  const a = crypto.getRandomValues(new Uint8Array(8));
+  let t = '';
+  for (const x of a) t += CODE_ALPHA[x % 32];
+  return 'APP-' + t.slice(0, 4) + '-' + t.slice(4);
+}
+function normAppCode(v) {
+  const r = String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return (r.length === 11 && r.startsWith('APP')) ? 'APP-' + r.slice(3, 7) + '-' + r.slice(7) : '';
+}
+async function appUser(request, env) {
+  const raw = getCookie(request, APP_COOKIE);
+  if (!raw || !/^[0-9a-f]{64}$/.test(raw)) return null;
+  return await env.DB.prepare(
+    `SELECT u.id, u.prenom, u.age, u.sexe, u.poids, u.taille, u.objectif, u.niveau, u.lang, u.parent_ok FROM app_sessions s JOIN app_users u ON u.id = s.user_id
+     JOIN app_codes c ON c.user_id = u.id AND c.revoked = 0
+     WHERE s.token_hash = ? AND s.expires_at > datetime('now')`).bind(await sha256hex(raw)).first();
+}
+const publicApp = (u) => ({ prenom: u.prenom || '', age: u.age || null, sexe: u.sexe || '', poids: u.poids || null, taille: u.taille || null, objectif: u.objectif || '', niveau: u.niveau || '', lang: u.lang || '', parent_ok: !!u.parent_ok, complete: !!(u.prenom && u.age && u.poids && u.taille) });
+async function appLogin(request, env) {
+  const b = await readBody(request);
+  const ip = request.headers.get('cf-connecting-ip') || 'ip';
+  const key = 'ap:' + ip;
+  if (await tooManyFails(env, key, 10)) throw new HttpError(429, 'Trop d’essais. Reessaie dans 15 minutes.');
+  const code = normAppCode(b.code);
+  const row = code ? await env.DB.prepare('SELECT code, revoked, user_id FROM app_codes WHERE code = ?').bind(code).first() : null;
+  if (!row || row.revoked) { await addFail(env, key); throw new HttpError(401, 'Code invalide ou desactive.'); }
+  let userId = row.user_id;
+  if (!userId) {
+    const r = await env.DB.prepare('INSERT INTO app_users (lang) VALUES (?)').bind(['fr', 'en', 'es'].includes(b.lang) ? b.lang : 'fr').run();
+    userId = r.meta.last_row_id;
+    await env.DB.prepare("UPDATE app_codes SET user_id = ?, used_at = datetime('now') WHERE code = ? AND user_id IS NULL").bind(userId, code).run();
+    const chk = await env.DB.prepare('SELECT user_id FROM app_codes WHERE code = ?').bind(code).first();
+    if (chk.user_id !== userId) { await env.DB.prepare('DELETE FROM app_users WHERE id = ?').bind(userId).run(); userId = chk.user_id; }
+  }
+  const raw = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare(`INSERT INTO app_sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+90 days'))`).bind(await sha256hex(raw), userId).run();
+  const u = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok FROM app_users WHERE id = ?').bind(userId).first();
+  return json({ ok: true, user: publicApp(u) }, 200, { 'set-cookie': appCookie(raw, 90 * 86400) });
+}
+async function appMe(request, env) {
+  const u = await appUser(request, env);
+  return json({ user: u ? publicApp(u) : null });
+}
+async function appLogout(request, env) {
+  const raw = getCookie(request, APP_COOKIE);
+  if (raw && /^[0-9a-f]{64}$/.test(raw)) await env.DB.prepare('DELETE FROM app_sessions WHERE token_hash = ?').bind(await sha256hex(raw)).run();
+  return json({ ok: true }, 200, { 'set-cookie': appCookie('', 0) });
+}
+async function appProfile(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const prenom = clean(b.prenom, 40);
+  const age = parseInt(b.age, 10), poids = parseFloat(String(b.poids).replace(',', '.')), taille = parseFloat(String(b.taille).replace(',', '.'));
+  if (!prenom) throw new HttpError(400, 'Indique ton prenom.');
+  if (!(age >= 14 && age <= 100)) throw new HttpError(400, 'L’application est reservee aux personnes de 14 ans et plus.');
+  if (age < 18 && !b.parent_ok) throw new HttpError(400, 'Avant 18 ans, l’accord d’un parent est necessaire.');
+  if (!(poids >= 30 && poids <= 300)) throw new HttpError(400, 'Poids invalide.');
+  if (!(taille >= 120 && taille <= 230)) throw new HttpError(400, 'Taille invalide.');
+  const pick = (v, list) => (list.includes(v) ? v : '');
+  await env.DB.prepare(`UPDATE app_users SET prenom = ?, age = ?, sexe = ?, poids = ?, taille = ?, objectif = ?, niveau = ?, lang = ?, parent_ok = ?, updated_at = datetime('now') WHERE id = ?`)
+    .bind(prenom, age, pick(b.sexe, ['h', 'f', 'x']), poids, taille, pick(b.objectif, ['force', 'muscle', 'perte', 'course', 'forme']), pick(b.niveau, ['debutant', 'intermediaire', 'avance']), pick(b.lang, ['fr', 'en', 'es']) || 'fr', age < 18 ? 1 : 0, u.id).run();
+  const n = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok FROM app_users WHERE id = ?').bind(u.id).first();
+  return json({ ok: true, user: publicApp(n) });
+}
+async function adminAppCodes(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const { results } = await env.DB.prepare(
+    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
+  return json({ codes: results });
+}
+async function adminAppCodeNew(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  for (let i = 0; i < 6; i++) {
+    const c = genAppCode();
+    try { await env.DB.prepare('INSERT INTO app_codes (code, note) VALUES (?, ?)').bind(c, clean(b.note, 100) || null).run(); return json({ ok: true, code: c }); }
+    catch (e) { /* collision improbable */ }
+  }
+  throw new Error('code non genere');
+}
+async function adminAppCodeRevoke(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const code = normAppCode(b.code);
+  if (!code) throw new HttpError(400, 'Code invalide.');
+  await env.DB.prepare('UPDATE app_codes SET revoked = ? WHERE code = ?').bind(b.revoked ? 1 : 0, code).run();
+  if (b.revoked) await env.DB.prepare('DELETE FROM app_sessions WHERE user_id IN (SELECT user_id FROM app_codes WHERE code = ?)').bind(code).run();
+  return json({ ok: true });
+}
+
 export async function onRequest(context) {
   const { request, env, params } = context;
   try {
@@ -578,8 +677,15 @@ export async function onRequest(context) {
       if (origin && new URL(origin).host !== new URL(request.url).host) throw new HttpError(403, 'Origine refusee.');
     }
     if (method === 'GET' && path === '/me') return await me(request, env);
+    if (method === 'GET' && path === '/app/me') return await appMe(request, env);
     if (method === 'GET' && path === '/reviews') return await publicReviews(env);
     if (method === 'POST') {
+      if (path === '/app/login') return await appLogin(request, env);
+      if (path === '/app/logout') return await appLogout(request, env);
+      if (path === '/app/profile') return await appProfile(request, env);
+      if (path === '/admin/appcodes') return await adminAppCodes(request, env);
+      if (path === '/admin/appcode-new') return await adminAppCodeNew(request, env);
+      if (path === '/admin/appcode-revoke') return await adminAppCodeRevoke(request, env);
       if (path === '/register') return await register(request, env);
       if (path === '/login') return await login(request, env);
       if (path === '/logout') return await logout(request, env);

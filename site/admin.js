@@ -72,6 +72,9 @@
         +'<p>'+esc(r.comment)+'</p><button data-rv="'+r.id+'" data-act="publish">Publier</button><button data-rv="'+r.id+'" data-act="reject">Refuser</button><button data-rv="'+r.id+'" data-act="delete">Supprimer</button></div>';
     }).join('')||'<p class="muted">Aucun avis pour le moment.</p>';
   })}
+  function loadAppCodes(){return call('/api/admin/appcodes').then(function(d){
+    $('appcodes').innerHTML=d.codes.map(function(c){return '<tr><td><span class="code">'+esc(c.code)+'</span></td><td>'+esc(c.note||'-')+'</td><td>'+(c.prenom?esc(c.prenom)+(c.age?' ('+esc(c.age)+' ans)':''):'-')+'</td><td>'+esc(dt(c.created_at))+'</td><td>'+(c.used_at?esc(dt(c.used_at)):'non')+'</td><td>'+(c.revoked?'<b>désactivé</b>':'actif')+'</td><td><button data-ac="'+esc(c.code)+'" data-rv="'+(c.revoked?0:1)+'">'+(c.revoked?'Réactiver':'Désactiver')+'</button></td></tr>'}).join('')||'<tr><td colspan="7">Aucun code.</td></tr>';
+  })}
   function loadCodes(){return call('/api/admin/codes').then(function(d){
     $('codes').innerHTML=d.codes.map(function(c){return '<tr><td><span class="code">'+esc(c.code)+'</span></td><td>'+esc(c.ref||c.note||'-')+'</td><td>'+esc(dt(c.created_at))+'</td><td>'+(c.used_at?esc(dt(c.used_at)):'non')+'</td></tr>'}).join('')||'<tr><td colspan="4">Aucun code.</td></tr>';
   })}
@@ -79,6 +82,7 @@
     [].forEach.call(document.querySelectorAll('[data-tab]'),function(b){b.classList.toggle('on',b.dataset.tab===n)});
     [].forEach.call(document.querySelectorAll('[data-pane]'),function(s){s.hidden=s.dataset.pane!==n});
     if(n==='reviews')loadReviews().catch(function(e){alert(e.message)});
+    if(n==='appcodes')loadAppCodes().catch(function(e){alert(e.message)});
     if(n==='codes')loadCodes().catch(function(e){alert(e.message)});
   }
   function csv(){
@@ -103,6 +107,8 @@
   $('refresh').onclick=function(){loadOrders()};
   $('csv').onclick=csv;
   document.querySelector('.admtabs').onclick=function(e){var b=e.target.closest('button');if(b)tab(b.dataset.tab)};
+  $('newappcode').onclick=function(){call('/api/admin/appcode-new',{note:$('appnote').value}).then(function(d){$('appnote').value='';toast('Code créé : '+d.code);loadAppCodes()}).catch(function(x){alert(x.message)})};
+  $('appcodes').onclick=function(e){var b=e.target.closest('button[data-ac]');if(!b)return;call('/api/admin/appcode-revoke',{code:b.dataset.ac,revoked:b.dataset.rv==='1'}).then(loadAppCodes).catch(function(x){alert(x.message)})};
   $('newcode').onclick=function(){call('/api/admin/code',{note:$('note').value}).then(function(d){$('note').value='';toast('Code créé : '+d.code);loadCodes()}).catch(function(x){alert(x.message)})};
   $('rows').onclick=function(e){
     var c=e.target.closest('[data-copy]');
