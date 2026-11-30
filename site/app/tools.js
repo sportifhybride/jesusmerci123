@@ -6,7 +6,7 @@ function num(id){var e=$(id);if(!e)return NaN;var v=String(e.value).replace(',',
 function fmt(n,d){var s=(Math.round(n*Math.pow(10,d))/Math.pow(10,d)).toFixed(d);if(A.lang()!=='en')s=s.replace('.',',');return s}
 function field(id,label,type,val,extra){return '<div class="field"><label for="'+id+'">'+esc(label)+'</label><input id="'+id+'" type="'+type+'" '+(type==='number'?'inputmode="decimal" step="any" ':'')+'value="'+esc(val==null?'':val)+'" '+(extra||'')+'></div>'}
 function sel(id,label,opts,cur){return '<div class="field"><label for="'+id+'">'+esc(label)+'</label><select id="'+id+'">'+opts.map(function(o){return '<option value="'+esc(o[0])+'"'+(String(o[0])===String(cur)?' selected':'')+'>'+esc(o[1])+'</option>'}).join('')+'</select></div>'}
-function back(){return '<button type="button" class="chip" id="toolback" style="margin:2px 0 14px">'+esc(t('back'))+'</button>'}
+function back(){return '<button type="button" class="chip backb" id="toolback">'+window.HC_UI.icon('left',16)+esc(t('back').replace('← ',''))+'</button>'}
 function head(k){return '<h1 style="font-size:32px">'+esc(t(k))+'</h1>'}
 function out(html){var o=$('out');o.innerHTML=html}
 function rows(list){return '<div class="card" style="padding:6px 14px">'+list.map(function(r){return '<div class="kv"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>'}).join('')+'</div>'}
@@ -21,16 +21,16 @@ var LIFTS=function(){return ['bench','squat','deadlift','other'].map(function(k)
 function today(){return new Date().toISOString().slice(0,10)}
 
 var TOOLS=[
- {id:'rm',ic:'🏋',c:'#ff5a66',t:'tl_rm',d:'tl_rm_d'},
- {id:'ld',ic:'⚖',c:'#c98aff',t:'tl_ld',d:'tl_ld_d'},
- {id:'run',ic:'🏃',c:'#35ff84',t:'tl_run',d:'tl_run_d'},
- {id:'hr',ic:'❤',c:'#42b8ff',t:'tl_hr',d:'tl_hr_d'},
- {id:'nu',ic:'🍽',c:'#ffb43a',t:'tl_nu',d:'tl_nu_d'},
- {id:'rec',ic:'🏆',c:'#35ff84',t:'tl_rec',d:'tl_rec_d'}
+ {id:'rm',ic:'train',c:'#ff5a66',t:'tl_rm',d:'tl_rm_d'},
+ {id:'ld',ic:'scale',c:'#c98aff',t:'tl_ld',d:'tl_ld_d'},
+ {id:'run',ic:'run',c:'#35ff84',t:'tl_run',d:'tl_run_d'},
+ {id:'hr',ic:'heart',c:'#42b8ff',t:'tl_hr',d:'tl_hr_d'},
+ {id:'nu',ic:'food',c:'#ffb43a',t:'tl_nu',d:'tl_nu_d'},
+ {id:'rec',ic:'trophy',c:'#35ff84',t:'tl_rec',d:'tl_rec_d'}
 ];
 function menu(){
-  return '<div class="top">'+A.brand()+'</div><h1 style="font-size:36px">'+esc(t('tl_title'))+'</h1><p>'+esc(t('tl_sub'))+'</p>'
-   +TOOLS.map(function(x){return '<div class="sec" data-tool="'+x.id+'" style="--c:'+x.c+';cursor:pointer"><div class="ic">'+x.ic+'</div><div><h3>'+esc(t(x.t))+'</h3><p>'+esc(t(x.d))+'</p></div></div>'}).join('');
+  return '<div class="top">'+A.brand()+'</div><h1>'+esc(t('tl_title'))+'</h1><p>'+esc(t('tl_sub'))+'</p>'
+   +TOOLS.map(function(x){return '<div class="sec" data-tool="'+x.id+'" style="--c:'+x.c+'"><div class="ic-b">'+window.HC_UI.icon(x.ic,22)+'</div><div><h3>'+esc(t(x.t))+'</h3><p>'+esc(t(x.d))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>'}).join('');
 }
 
 /* ---------- 1RM ---------- */

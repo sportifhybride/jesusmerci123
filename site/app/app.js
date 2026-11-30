@@ -75,53 +75,54 @@ function bindLang(redraw){[].forEach.call(root.querySelectorAll('[data-lang]'),f
   var keep=readDraft();setLang(b.dataset.lang);draft=keep;redraw()}})}
 function readDraft(){var g=function(id){var e=document.getElementById(id);return e?e.value:undefined};var o={};var p=g('f_prenom');if(p!==undefined){o.prenom=p;o.age=g('f_age');o.poids=g('f_poids');o.taille=g('f_taille');['sexe','objectif','niveau'].forEach(function(n){var el=root.querySelector('[data-ch="'+n+'"] .on');o[n]=el?el.dataset.v:''});var pc=document.getElementById('f_parent');o.parent_ok=pc?pc.checked:false}return o}
 
-window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user}};
+window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},refresh:function(){if(user&&user.complete)app()}};
 /* ---------- application ---------- */
-var TABS=[['home','⌂','t_home'],['train','🏋','t_train'],['tools','🛠','t_tools'],['me','👤','t_me']];
+var TABS=[['home','home','t_home'],['train','train','t_train'],['prog','prog','t_prog'],['tools','tools','t_tools'],['me','user','t_me']];
 function shell(inner){
-  return '<main class="screen">'+inner+'</main><nav class="nav"><div class="nav-in">'+TABS.map(function(x){return '<button type="button" data-tab="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'"><i>'+x[1]+'</i>'+esc(t(x[2]))+'</button>'}).join('')+'</div></nav>';
+  return '<main class="screen">'+inner+'</main><nav class="nav"><div class="nav-in">'+TABS.map(function(x){return '<button type="button" data-tab="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'"'+(tab===x[0]?' aria-current="page"':'')+'>'+window.HC_UI.icon(x[1],22)+esc(t(x[2]))+'</button>'}).join('')+'</div></nav>';
 }
-function sec(c,ic,tt,dd){return '<div class="sec" style="--c:'+c+'"><div class="ic">'+ic+'</div><div><h3>'+esc(t(tt))+'</h3><p>'+esc(t(dd))+'</p></div><span class="badge">'+esc(t('soon'))+'</span></div>'}
-function secLive(c,ic,tt,dd){return '<div class="sec" style="--c:'+c+'"><div class="ic">'+ic+'</div><div><h3>'+esc(t(tt))+'</h3><p>'+esc(t(dd))+'</p></div><span class="badge" style="color:#35ff84;border-color:#237344">→</span></div>'}
 function viewHome(){
-  var obj=user.objectif?t('o_'+user.objectif):'-';
-  return '<div class="top">'+brand()+'</div><div class="hero"><div class="eyebrow">'+esc(t('home_text'))+'</div><h1>'+esc(t('hello'))+' '+esc(user.prenom)+'</h1>'
-   +'<div class="tiles"><div class="tile"><b>'+esc(user.poids)+'</b><span>'+esc(t('kg'))+'</span></div><div class="tile"><b>'+esc(user.taille)+'</b><span>'+esc(t('cm'))+'</span></div><div class="tile"><b>'+esc(user.age)+'</b><span>'+esc(t('age'))+'</span></div></div>'
-   +'<p class="small muted" style="margin:0">'+esc(t('objectif'))+' : <b style="color:#fff">'+esc(obj)+'</b></p></div>'
-   +'<h2>'+esc(t('sec_title'))+'</h2>'+sec('#c98aff','🏋','s_muscu','s_muscu_d')+sec('#ff5a66','🔥','s_force','s_force_d')+sec('#35ff84','🏃','s_run','s_run_d')+'<div data-go="tools" style="cursor:pointer">'+secLive('#ffb43a','🛠','s_tools','s_tools_d')+'</div>';
+  var ini=(user.prenom||'?').trim().charAt(0).toUpperCase();
+  return '<div class="top">'+brand()+'<div class="avatar" data-go="me" style="cursor:pointer">'+esc(ini)+'</div></div>'
+   +'<h1 style="margin-bottom:6px">'+esc(t('hello'))+' '+esc(user.prenom)+'</h1><p class="muted" style="margin-bottom:14px">'+esc(t('home_text'))+'</p>'
+   +window.HC_TRAIN.home()
+   +'<div class="sechead"><h2>'+esc(t('t_tools'))+'</h2></div><div class="sec" data-go="tools" style="--c:#ffb43a"><div class="ic-b">'+window.HC_UI.icon('tools',22)+'</div><div><h3>'+esc(t('s_tools'))+'</h3><p>'+esc(t('s_tools_d'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>';
 }
-function viewSoon(icon){return '<div class="top">'+brand()+'</div><div class="card" style="margin-top:30px;text-align:center;padding:36px 20px"><div style="font-size:44px">'+icon+'</div><h2 style="margin-top:12px">'+esc(t('soon_title'))+'</h2><p>'+esc(t('soon_text'))+'</p></div>'}
 function viewMe(){
   var isIos=/iphone|ipad|ipod/i.test(navigator.userAgent),standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
-  var inst=standalone?'':'<h2>'+esc(t('p_install'))+'</h2><div class="help"><p style="margin:0">'+esc(isIos?t('p_ios'):t('p_android'))+'</p>'+(deferred?'<button class="btn small" id="inst" type="button" style="margin-top:10px">'+esc(t('p_install_btn'))+'</button>':'')+'</div>';
-  return '<div class="top">'+brand()+'</div><h1 style="font-size:36px">'+esc(t('p_title'))+'</h1>'+profileForm(user,false)
+  var inst=standalone?'':'<h2>'+esc(t('p_install'))+'</h2><div class="help"><p style="margin:0">'+esc(isIos?t('p_ios'):t('p_android'))+'</p>'+(deferred?'<button class="btn sm" id="inst" type="button" style="margin-top:10px">'+esc(t('p_install_btn'))+'</button>':'')+'</div>';
+  return '<div class="top">'+brand()+'</div><h1>'+esc(t('p_title'))+'</h1>'+profileForm(user,false)
    +'<h2>'+esc(t('lang'))+'</h2>'+langBar().replace('class="langs"','class="langs" style="justify-content:flex-start;margin-top:0"')+inst
    +'<h2>'+esc(t('contact'))+'</h2><div class="chips"><a class="chip" href="'+WA+'" target="_blank" rel="noopener">'+esc(t('wa'))+'</a><a class="chip" href="'+IG+'" target="_blank" rel="noopener">'+esc(t('insta'))+'</a></div>'
    +'<button class="btn alt" id="out" type="button" style="margin-top:26px">'+esc(t('logout'))+'</button><p class="muted small" style="margin-top:16px">'+esc(t('legal'))+'</p>';
 }
 function app(){
   var X=(tab==='tools'&&tool&&window.HC_TOOLS)?window.HC_TOOLS.open(tool):null;
-  var inner=tab==='home'?viewHome():tab==='train'?viewSoon('🏋'):tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
+  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='prog'?window.HC_TRAIN.progress():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
+  var y=window.scrollY;
   root.innerHTML=shell(inner);
-  [].forEach.call(root.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){tab=b.dataset.tab;tool=null;window.scrollTo(0,0);app()}});
+  [].forEach.call(root.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){if(tab!==b.dataset.tab){tab=b.dataset.tab;tool=null;window.scrollTo(0,0)}else if(tab==='tools'&&tool){tool=null}app()}});
   if(tab==='tools'){
     if(X){X.bind();var bk=document.getElementById('toolback');if(bk)bk.onclick=function(){tool=null;window.scrollTo(0,0);app()}}
     else [].forEach.call(root.querySelectorAll('[data-tool]'),function(b){b.onclick=function(){tool=b.dataset.tool;window.scrollTo(0,0);app()}});
   }
-  [].forEach.call(root.querySelectorAll('[data-go]'),function(b){b.onclick=function(){tab=b.dataset.go;tool=null;app()}});
+  [].forEach.call(root.querySelectorAll('[data-go]'),function(b){b.onclick=function(){tab=b.dataset.go;tool=null;window.scrollTo(0,0);app()}});
+  if(tab==='home'||tab==='train'||tab==='prog')window.HC_TRAIN.bind(root);
   if(tab==='me'){
     bindProfile();
     var keep=function(){var k=readDraft();return k};
     [].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){draft=keep();setLang(b.dataset.lang);api('app/profile',Object.assign({},user,{lang:b.dataset.lang,parent_ok:user.parent_ok})).catch(function(){});app()}});
-    var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';start()})};
+    var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';window.HC_TRAIN.reset();start()})};
     var i=document.getElementById('inst');if(i)i.onclick=function(){deferred.prompt();deferred=null;i.hidden=true};
   }
+  if(y&&tab!=='tools')window.scrollTo(0,y);
 }
 function start(){
   document.documentElement.lang=lang;
   if(!user)return gate();
   if(!user.complete)return onboarding();
   app();
+  if(!window.HC_TRAIN.ready())window.HC_TRAIN.load().then(function(){if(user&&user.complete)app()});
 }
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e});
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{scope:'/app/'}).catch(function(){})})}

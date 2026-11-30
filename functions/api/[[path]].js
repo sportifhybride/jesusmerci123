@@ -536,6 +536,8 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS app_workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, title TEXT, duration_min INTEGER, srpe REAL, data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_app_workouts_user ON app_workouts(user_id, day)",
   "CREATE TABLE IF NOT EXISTS app_records (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, v1 REAL NOT NULL, v2 REAL NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_records_user ON app_records(user_id)",
   "CREATE TABLE IF NOT EXISTS app_users (id INTEGER PRIMARY KEY AUTOINCREMENT, prenom TEXT, age INTEGER, sexe TEXT, poids REAL, taille REAL, objectif TEXT, niveau TEXT, lang TEXT, parent_ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)",
@@ -667,6 +669,49 @@ async function appRecordDel(request, env) {
   await env.DB.prepare('DELETE FROM app_records WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
   return json({ ok: true });
 }
+async function appWorkouts(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const { results } = await env.DB.prepare('SELECT id, kind, day, title, duration_min, srpe, data FROM app_workouts WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 400').bind(u.id).all();
+  const out = results.map((r) => { let d = {}; try { d = JSON.parse(r.data); } catch (e) { /* ignore */ } return { id: r.id, kind: r.kind, day: r.day, title: r.title, duration_min: r.duration_min, srpe: r.srpe, data: d }; });
+  return json({ workouts: out });
+}
+async function appWorkoutAdd(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const kind = ['strength', 'run', 'other'].includes(b.kind) ? b.kind : '';
+  if (!kind) throw new HttpError(400, 'Type de seance invalide.');
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : new Date().toISOString().slice(0, 10);
+  const dur = Math.round(Number(b.duration_min)); const srpe = Number(b.srpe);
+  if (!(dur >= 1 && dur <= 600)) throw new HttpError(400, 'Duree invalide.');
+  if (!(srpe >= 1 && srpe <= 10)) throw new HttpError(400, 'Effort invalide.');
+  const d = b.data && typeof b.data === 'object' ? b.data : {};
+  if (kind === 'strength') {
+    const ex = Array.isArray(d.exercises) ? d.exercises.slice(0, 20) : [];
+    if (!ex.length) throw new HttpError(400, 'Ajoute au moins un exercice.');
+    d.exercises = ex.map((e) => ({ name: clean(e.name, 40), sets: (Array.isArray(e.sets) ? e.sets : []).slice(0, 20).map((x) => ({ kg: Math.max(0, Math.min(1000, Number(x.kg) || 0)), reps: Math.max(0, Math.min(100, parseInt(x.reps, 10) || 0)), rpe: x.rpe ? Math.max(1, Math.min(10, Number(x.rpe))) : null })).filter((x) => x.reps > 0) })).filter((e) => e.name && e.sets.length);
+    if (!d.exercises.length) throw new HttpError(400, 'Ajoute au moins une serie.');
+  } else if (kind === 'run') {
+    const dist = Number(d.dist_m), time = Number(d.time_s);
+    if (!(dist >= 100 && dist <= 250000 && time >= 30 && time <= 864000)) throw new HttpError(400, 'Distance ou temps invalides.');
+    d.dist_m = dist; d.time_s = time; d.type = ['easy', 'long', 'tempo', 'interval', 'race'].includes(d.type) ? d.type : 'easy';
+    d.hr = d.hr ? Math.max(40, Math.min(230, Math.round(Number(d.hr)))) : null;
+  }
+  const payload = JSON.stringify(d);
+  if (payload.length > 20000) throw new HttpError(400, 'Seance trop volumineuse.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_workouts WHERE user_id = ?').bind(u.id).first();
+  if ((n?.n || 0) >= 2000) throw new HttpError(400, 'Limite atteinte.');
+  const r = await env.DB.prepare('INSERT INTO app_workouts (user_id, kind, day, title, duration_min, srpe, data) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(u.id, kind, day, clean(b.title, 60) || null, dur, srpe, payload).run();
+  return json({ ok: true, id: r.meta.last_row_id });
+}
+async function appWorkoutDel(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  await env.DB.prepare('DELETE FROM app_workouts WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
+  return json({ ok: true });
+}
 async function adminAppCodes(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
@@ -709,11 +754,14 @@ export async function onRequest(context) {
     if (method === 'GET' && path === '/me') return await me(request, env);
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
     if (method === 'GET' && path === '/app/records') return await appRecords(request, env);
+    if (method === 'GET' && path === '/app/workouts') return await appWorkouts(request, env);
     if (method === 'GET' && path === '/reviews') return await publicReviews(env);
     if (method === 'POST') {
       if (path === '/app/login') return await appLogin(request, env);
       if (path === '/app/logout') return await appLogout(request, env);
       if (path === '/app/profile') return await appProfile(request, env);
+      if (path === '/app/workout') return await appWorkoutAdd(request, env);
+      if (path === '/app/workout-del') return await appWorkoutDel(request, env);
       if (path === '/app/record') return await appRecordAdd(request, env);
       if (path === '/app/record-del') return await appRecordDel(request, env);
       if (path === '/admin/appcodes') return await adminAppCodes(request, env);
@@ -743,9 +791,6 @@ export async function onRequest(context) {
   } catch (e) {
     if (e instanceof HttpError) return json({ error: e.message }, e.status);
     console.error('API error', path_for_log(request), e && e.message);
-    const m = String((e && e.message) || '');
-    /* DIAGNOSTIC TEMPORAIRE : affiche la cause reelle (a retirer une fois le probleme regle) */
-    const hint = m ? ' [diagnostic : ' + m.slice(0, 160) + ']' : '';
-    return json({ error: 'Erreur du serveur. Reessaie dans un instant.' + hint }, 500);
+    return json({ error: 'Erreur du serveur. Reessaie dans un instant.' }, 500);
   }
 }

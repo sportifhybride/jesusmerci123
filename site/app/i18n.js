@@ -2,7 +2,7 @@
 window.HC_T = {
 fr:{
  gate_eyebrow:'Espace privé',gate_title:'Ton espace coaching',gate_text:'Entre le code d\'accès que Victor t\'a donné.',code_label:'Code d\'accès',code_ph:'XXXX-XXXX',enter:'Entrer',
- no_code:'Pas de code ? Contacte Victor sur WhatsApp.',code_bad:'Code invalide ou désactivé.',net_err:'Connexion impossible. Vérifie ton réseau.',
+ no_code:'Pas de code ? Contacte Victor sur',code_bad:'Code invalide ou désactivé.',net_err:'Connexion impossible. Vérifie ton réseau.',
  on_title:'Ton profil',on_text:'Quelques informations pour personnaliser ton espace. Tu pourras les modifier à tout moment.',
  prenom:'Prénom',age:'Âge',sexe:'Sexe',h:'Homme',f:'Femme',x:'Autre',poids:'Poids (kg)',taille:'Taille (cm)',objectif:'Objectif principal',niveau:'Niveau',
  o_force:'Force',o_muscle:'Prise de muscle',o_perte:'Perte de poids',o_course:'Course à pied',o_forme:'Forme générale',
@@ -20,7 +20,7 @@ fr:{
 },
 en:{
  gate_eyebrow:'Private area',gate_title:'Your coaching space',gate_text:'Enter the access code Victor gave you.',code_label:'Access code',code_ph:'XXXX-XXXX',enter:'Enter',
- no_code:'No code? Contact Victor on WhatsApp.',code_bad:'Invalid or disabled code.',net_err:'Cannot connect. Check your network.',
+ no_code:'No code? Contact Victor on',code_bad:'Invalid or disabled code.',net_err:'Cannot connect. Check your network.',
  on_title:'Your profile',on_text:'A few details to personalise your space. You can change them at any time.',
  prenom:'First name',age:'Age',sexe:'Sex',h:'Male',f:'Female',x:'Other',poids:'Weight (kg)',taille:'Height (cm)',objectif:'Main goal',niveau:'Level',
  o_force:'Strength',o_muscle:'Muscle gain',o_perte:'Weight loss',o_course:'Running',o_forme:'General fitness',
@@ -38,7 +38,7 @@ en:{
 },
 es:{
  gate_eyebrow:'Espacio privado',gate_title:'Tu espacio de coaching',gate_text:'Introduce el código de acceso que te dio Victor.',code_label:'Código de acceso',code_ph:'XXXX-XXXX',enter:'Entrar',
- no_code:'¿Sin código? Contacta con Victor por WhatsApp.',code_bad:'Código no válido o desactivado.',net_err:'No se puede conectar. Revisa tu red.',
+ no_code:'¿Sin código? Contacta con Victor por',code_bad:'Código no válido o desactivado.',net_err:'No se puede conectar. Revisa tu red.',
  on_title:'Tu perfil',on_text:'Algunos datos para personalizar tu espacio. Podrás cambiarlos cuando quieras.',
  prenom:'Nombre',age:'Edad',sexe:'Sexo',h:'Hombre',f:'Mujer',x:'Otro',poids:'Peso (kg)',taille:'Altura (cm)',objectif:'Objetivo principal',niveau:'Nivel',
  o_force:'Fuerza',o_muscle:'Ganar músculo',o_perte:'Perder peso',o_course:'Correr',o_forme:'Forma general',
