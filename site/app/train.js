@@ -290,7 +290,7 @@ function openImport(){
     if(e.target.closest('[data-x]'))return closeIm();
     var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a;
     if(a==='connect'){window.location.href='/api/app/strava/connect';return}
-    if(a==='sync'){b.disabled=true;A.api('app/strava/sync',{}).then(function(d){return load().then(function(){A.toast(d.added?d.added+' '+t('im_ok'):t('im_none'));A.setStrava({last_sync:Math.floor(Date.now()/1000)});closeIm();A.refresh()})}).catch(function(x){b.disabled=false;A.toast((x instanceof TypeError)?t('e_net'):x.message)});return}
+    if(a==='sync'){doSync(b).then(function(){closeIm()});return}
     if(a==='disc'){b.disabled=true;A.api('app/strava/disconnect',{}).then(function(){A.setStrava({connected:false});draw()}).catch(function(){b.disabled=false;A.toast(t('e_net'))})}
   };
 }
@@ -340,7 +340,7 @@ function home(){
   var week='<div class="week">'+days.map(function(k,i){var d=addDays(mon,i),ds=ymd(d);return '<div class="wd'+(set[ds]?' done':'')+(ds===ymd(td)?' today':'')+'"><i>'+(set[ds]?ic('check',16):d.getDate())+'</i>'+esc(t(k))+'</div>'}).join('')+'</div>';
   var h='<div class="hero"><div class="cockpit"><div class="rwrap">'+U.ring(Math.min(1,sess/goal),118,st.color,11)+'<div class="mid"><b>'+sess+'</b><span>/ '+goal+'</span></div></div>'
    +'<div style="min-width:0"><div class="lbl" style="margin-bottom:8px">'+esc(t('wk_title'))+'</div><span class="pill '+st.pill+'">'+esc(t('st_'+st.st))+'</span><p class="small muted" style="margin:10px 0 0;line-height:1.4">'+esc(t('st_'+st.st+'_d'))+'</p></div></div>'+week+'</div>';
-  h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+'<button class="btn alt" type="button" data-act="import" style="margin:0 0 6px">'+ic('plus',18)+esc(t('im_btn'))+'</button>';
+  h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+importRow();
   if(!W.length){return h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><h3>'+esc(t('empty_t'))+'</h3><p class="small muted" style="margin:6px 0 0">'+esc(t('empty_d'))+'</p></div>'}
   var n4=weekly(8,function(){return 1}),v8=weekly(8,wVol),k8=weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:0});
   function sum4(a){return a.slice(4).reduce(function(x,y){return x+y},0)}
@@ -353,17 +353,39 @@ function home(){
 }
 
 /* ---------- liste des séances ---------- */
+function stravaState(){return A.strava()||{}}
+function importRow(){
+  var S=stravaState(),lab=S.ready?(S.connected?t('im_connected'):t('im_connect')):t('im_strava');
+  return '<div class="row2" style="margin:0 0 6px"><button class="btn alt" type="button" data-act="import" style="margin:0;height:48px;font-size:14px">'+ic('plus',18)+esc(t('im_btn'))+'</button>'
+   +'<button class="btn alt" type="button" data-act="strava" style="margin:0;height:48px;font-size:14px;'+(S.connected?'border-color:rgba(53,255,132,.5);color:var(--sig)':'')+'">'+(S.connected?ic('check',18):ic('run',18))+esc(lab)+'</button></div>';
+}
+function doSync(btn){
+  if(btn)btn.disabled=true;
+  return A.api('app/strava/sync',{}).then(function(d){return load().then(function(){A.toast(d.added?d.added+' '+t('im_ok'):t('im_none'));A.setStrava({last_sync:Math.floor(Date.now()/1000)});A.refresh()})})
+    .catch(function(x){if(btn)btn.disabled=false;A.toast((x instanceof TypeError)?t('e_net'):x.message)});
+}
+function stravaAct(btn){
+  var S=stravaState();
+  if(!S.ready)return openImport();
+  if(!S.connected){window.location.href='/api/app/strava/connect';return}
+  doSync(btn);
+}
+var trTab='hist';
+function listBody(){
+  if(!W.length)return '<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><p class="small muted" style="margin:0">'+esc(t('h_empty'))+'</p></div>';
+  return '<div style="margin-top:6px">'+W.map(itemHtml).join('')+'</div>';
+}
 function list(){
-  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('h_title'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+'<button class="btn alt" type="button" data-act="import" style="margin:0 0 6px">'+ic('plus',18)+esc(t('im_btn'))+'</button>';
+  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_train'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+importRow();
+  h+='<div class="seg" style="margin-top:14px">'+[['hist','h_title'],['prog','t_prog']].map(function(x){return '<button type="button" data-tr="'+x[0]+'" class="'+(trTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
   if(!loaded)return h+loadingCard();
   if(failed)return h+errCard();
-  if(!W.length)return h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><p class="small muted" style="margin:0">'+esc(t('h_empty'))+'</p></div>';
-  return h+'<div style="margin-top:16px">'+W.map(itemHtml).join('')+'</div>';
+  return h+(trTab==='prog'?progressBody():listBody());
 }
 
 /* ---------- progression ---------- */
-function progress(){
-  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_prog'))+'</h1>';
+function progressBody(){
+  var h='';
   if(!loaded)return h+loadingCard();
   if(failed)return h+errCard();
   h+='<div class="seg">'+[['force','g_force'],['run','g_run'],['load','g_load']].map(function(x){return '<button type="button" data-pg="'+x[0]+'" class="'+(pgTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
@@ -396,15 +418,32 @@ function progress(){
   return h;
 }
 
+
+/* ---------- statistiques pour le profil ---------- */
+function profileStats(){
+  var sess=W.length,km=0,vol=0,runs=0,mons={};
+  W.forEach(function(w){
+    if(w.kind==='run'&&w.data&&w.data.dist_m){km+=w.data.dist_m/1000;runs++}
+    vol+=wVol(w);mons[ymd(monday(pd(w.day)))]=1;
+  });
+  var streak=0,m=monday(new Date());
+  if(!mons[ymd(m)])m=addDays(m,-7);
+  while(mons[ymd(m)]){streak++;m=addDays(m,-7)}
+  var ex=exStats(),prs=0;Object.keys(ex).forEach(function(k){var o=ex[k];if(o.hist.length>1&&o.best>o.hist[0].y+0.05)prs++});
+  var longest=0;W.forEach(function(w){if(w.kind==='run'&&w.data&&w.data.dist_m/1000>longest)longest=w.data.dist_m/1000});
+  return {sessions:sess,km:km,vol:vol,runs:runs,streak:streak,prs:prs,longest:longest};
+}
+
 /* ---------- liaison des événements (après chaque rendu) ---------- */
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-act]'),function(b){b.onclick=function(){
-    var a=b.dataset.act;if(a==='strength')openStrength();else if(a==='run')openRun();else if(a==='import')openImport();else if(a==='retry'){loaded=false;A.refresh();load().then(A.refresh)}
+    var a=b.dataset.act;if(a==='strength')openStrength();else if(a==='run')openRun();else if(a==='import')openImport();else if(a==='strava')stravaAct(b);else if(a==='retry'){loaded=false;A.refresh();load().then(A.refresh)}
   }});
   [].forEach.call(root.querySelectorAll('[data-w]'),function(b){b.onclick=function(){openDetail(+b.dataset.w)}});
+  [].forEach.call(root.querySelectorAll('[data-tr]'),function(b){b.onclick=function(){trTab=b.dataset.tr;A.refresh()}});
   [].forEach.call(root.querySelectorAll('[data-pg]'),function(b){b.onclick=function(){pgTab=b.dataset.pg;A.refresh()}});
   var s=$('pgex');if(s)s.onchange=function(){pgEx=s.value;A.refresh()};
 }
 function ready(){return loaded}
-window.HC_TRAIN={openImport:openImport,load:load,ready:ready,home:home,list:list,progress:progress,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
+window.HC_TRAIN={u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
 })();

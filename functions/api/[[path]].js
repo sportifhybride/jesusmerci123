@@ -591,6 +591,8 @@ async function postReview(request, env) {
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS order_files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, r2_key TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)",
+  "CREATE TABLE IF NOT EXISTS app_nutrition (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, label TEXT, kcal REAL, p REAL, c REAL, f REAL, value REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_app_nutrition_user ON app_nutrition(user_id, day)",
   "CREATE TABLE IF NOT EXISTS app_strava (user_id INTEGER PRIMARY KEY, athlete_id INTEGER, access_enc TEXT NOT NULL, refresh_enc TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, last_sync INTEGER)",
   "CREATE TABLE IF NOT EXISTS app_workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, title TEXT, duration_min INTEGER, srpe REAL, data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_workouts_user ON app_workouts(user_id, day)",
@@ -676,6 +678,46 @@ async function appMe(request, env) {
   if (!u) return json({ user: null });
   const st = await env.DB.prepare('SELECT last_sync FROM app_strava WHERE user_id = ?').bind(u.id).first();
   return json({ user: publicApp(u), strava: { ready: stravaReady(env), connected: !!st, last_sync: st ? st.last_sync : null } });
+}
+/* ---------- nutrition : repas et poids ---------- */
+async function appNutri(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const { results } = await env.DB.prepare("SELECT id, kind, day, label, kcal, p, c, f, value FROM app_nutrition WHERE user_id = ? AND day >= date('now', '-200 days') ORDER BY day DESC, id DESC LIMIT 900").bind(u.id).all();
+  return json({ entries: results });
+}
+async function appNutriAdd(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const kind = ['meal', 'weight'].includes(b.kind) ? b.kind : '';
+  if (!kind) throw new HttpError(400, 'Type invalide.');
+  const today = new Date().toISOString().slice(0, 10);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : today;
+  if (day > new Date(Date.now() + 86400000).toISOString().slice(0, 10)) throw new HttpError(400, 'Date invalide.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_nutrition WHERE user_id = ?').bind(u.id).first();
+  if ((n?.n || 0) >= 5000) throw new HttpError(400, 'Limite atteinte.');
+  const num = (v, max) => Math.max(0, Math.min(max, Math.round((Number(String(v).replace(',', '.')) || 0) * 10) / 10));
+  if (kind === 'weight') {
+    const v = Math.round(Number(String(b.value).replace(',', '.')) * 10) / 10;
+    if (!(v >= 25 && v <= 300)) throw new HttpError(400, 'Poids invalide (25 a 300 kg).');
+    const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, value) VALUES (?, ?, ?, ?)').bind(u.id, 'weight', day, v).run();
+    const last = await env.DB.prepare("SELECT MAX(day) AS d FROM app_nutrition WHERE user_id = ? AND kind = 'weight'").bind(u.id).first();
+    if (last && last.d === day) await env.DB.prepare('UPDATE app_users SET poids = ? WHERE id = ?').bind(v, u.id).run();
+    return json({ ok: true, id: r.meta.last_row_id, poids: v });
+  }
+  const kcal = num(b.kcal, 5000), p = num(b.p, 500), c = num(b.c, 800), f = num(b.f, 500);
+  if (!(kcal > 0 || p > 0 || c > 0 || f > 0)) throw new HttpError(400, 'Indique les calories ou les macros.');
+  const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, label, kcal, p, c, f) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(u.id, 'meal', day, clean(b.label, 40) || 'Repas', kcal || Math.round(p * 4 + c * 4 + f * 9), p, c, f).run();
+  return json({ ok: true, id: r.meta.last_row_id });
+}
+async function appNutriDel(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  await env.DB.prepare('DELETE FROM app_nutrition WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
+  return json({ ok: true });
 }
 /* ---------- Strava (connexion optionnelle) ---------- */
 const STRAVA_ID = '302276';
@@ -919,6 +961,7 @@ export async function onRequest(context) {
     if (method === 'GET' && path === '/me') return await me(request, env);
     { const fm = method === 'GET' && path.match(/^\/file\/(\d+)$/); if (fm) return await downloadFile(request, env, parseInt(fm[1], 10)); }
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
+    if (method === 'GET' && path === '/app/nutrition') return await appNutri(request, env);
     if (method === 'GET' && path === '/app/strava/connect') return await stravaConnect(request, env);
     if (method === 'GET' && path === '/app/strava/callback') return await stravaCallback(request, env);
     if (method === 'GET' && path === '/app/records') return await appRecords(request, env);
@@ -928,6 +971,8 @@ export async function onRequest(context) {
     if (method === 'POST') {
       if (path === '/admin/file-del') return await adminFileDel(request, env);
       if (path === '/app/login') return await appLogin(request, env);
+      if (path === '/app/nutri-add') return await appNutriAdd(request, env);
+      if (path === '/app/nutri-del') return await appNutriDel(request, env);
       if (path === '/app/strava/sync') return await stravaSync(request, env);
       if (path === '/app/strava/disconnect') return await stravaDisconnect(request, env);
       if (path === '/app/logout') return await appLogout(request, env);

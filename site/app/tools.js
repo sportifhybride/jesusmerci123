@@ -26,7 +26,9 @@ var TOOLS=[
  {id:'run',ic:'run',c:'#35ff84',t:'tl_run',d:'tl_run_d'},
  {id:'hr',ic:'heart',c:'#42b8ff',t:'tl_hr',d:'tl_hr_d'},
  {id:'nu',ic:'food',c:'#ffb43a',t:'tl_nu',d:'tl_nu_d'},
- {id:'rec',ic:'trophy',c:'#35ff84',t:'tl_rec',d:'tl_rec_d'}
+ {id:'rec',ic:'trophy',c:'#35ff84',t:'tl_rec',d:'tl_rec_d'},
+ {id:'imp',ic:'run',c:'#fc4c02',t:'tl_imp',d:'tl_imp_d'},
+ {id:'plan',ic:'prog',c:'#42b8ff',t:'tl_plan',d:'tl_plan_d'}
 ];
 function menu(){
   return '<div class="top">'+A.brand()+'</div><h1>'+esc(t('tl_title'))+'</h1><p>'+esc(t('tl_sub'))+'</p>'
@@ -79,8 +81,9 @@ function paceRows(vd){
    [esc(t('p_rep')),M.fmtPace(p.repetition)+pk+' · '+esc(t('run_4'))+' '+r400(p.repetition)]];
 }
 function runTool(){
-  return {html:back()+head('tl_run')+sel('dist',t('dist'),distOpts(),5000)+timeFields('t')+'<button class="btn" id="calc" type="button">'+esc(t('calc'))+'</button><div class="err" id="err"></div><div id="out"></div>',
+  return {html:back()+head('tl_run')+sel('dist',t('dist'),distOpts(),5000)+timeFields('t')+'<button class="btn" id="calc" type="button">'+esc(t('calc'))+'</button><div class="err" id="err"></div><div id="out"></div><button class="sec" type="button" id="runimp" style="--c:#fc4c02;width:100%;text-align:left;margin-top:14px"><div class="ic-b">'+window.HC_UI.icon('run',22)+'</div><div><h3>'+esc(t('tl_imp'))+'</h3><p>'+esc(t('run_strava'))+'</p></div></button>',
   bind:function(){
+    $('runimp').onclick=function(){window.HC_TRAIN.openImport()};
     $('calc').onclick=function(){
       $('err').textContent='';var d=parseFloat($('dist').value),s=timeS('t');
       if(!(s>=240&&s<=86400)){$('err').textContent=t('err_num');out('');return}
@@ -159,6 +162,26 @@ function recTool(){
     form();load();
   }};
 }
-var MAP={rm:rmTool,ld:ldTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool};
+/* ---------- Strava / import et Google Sheets ---------- */
+function impTool(){
+  return {html:back()+head('tl_imp')+'<p>'+esc(t('tl_imp_d'))+'</p><button class="btn" id="impgo" type="button" style="background:#fc4c02;color:#fff">'+esc(t('im_title'))+'</button>',
+  bind:function(){$('impgo').onclick=function(){window.HC_TRAIN.openImport()}}};
+}
+var PLAN_KEY='hc_plan_url';
+function planGet(){try{return localStorage.getItem(PLAN_KEY)||''}catch(e){return ''}}
+function planTool(){
+  var cur=planGet();
+  return {html:back()+head('tl_plan')+'<p>'+esc(t('plan_hint'))+'</p><a class="btn" id="planopen" target="_blank" rel="noopener" href="'+esc(cur||'https://docs.google.com/spreadsheets/')+'">'+esc(cur?t('plan_open'):t('plan_new'))+'</a>'
+   +field('planurl',t('plan_url'),'url',cur,'placeholder="https://docs.google.com/spreadsheets/d/..."')+'<button class="btn alt" id="plansave" type="button">'+esc(t('save'))+'</button><div class="err" id="err"></div>',
+  bind:function(){
+    $('plansave').onclick=function(){
+      var v=$('planurl').value.trim(),er=$('err');er.textContent='';
+      if(v&&!/^https:\/\/(docs|drive)\.google\.com\//i.test(v)){er.textContent=t('plan_bad');return}
+      try{if(v)localStorage.setItem(PLAN_KEY,v);else localStorage.removeItem(PLAN_KEY)}catch(e){}
+      var a=$('planopen');a.href=v||'https://docs.google.com/spreadsheets/';a.textContent=v?t('plan_open'):t('plan_new');A.toast(t('saved'));
+    };
+  }};
+}
+var MAP={rm:rmTool,ld:ldTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool};
 window.HC_TOOLS={menu:menu,open:function(id){return MAP[id]()}};
 })();

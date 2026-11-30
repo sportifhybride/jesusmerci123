@@ -103,3 +103,13 @@ input:focus,select:focus{outline:none;border-color:var(--sig);box-shadow:0 0 0 3
 .legend{display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:6px}
 .eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--sig)}
 .rest button{white-space:nowrap}.sh-head h2{font-size:19px}.sets+.row2 .btn{white-space:nowrap}
+.mbar{margin:12px 0 0}.mbar .mh{display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px}.mbar .mh span{color:var(--mut);font-weight:600}.mbar .mh b{font-family:var(--disp);font-size:18px}
+.mbar .tr{height:8px;border-radius:8px;background:#16201e;overflow:hidden}.mbar .tr i{display:block;height:100%;border-radius:8px;background:var(--c);width:var(--w);transform-origin:left;animation:growx .7s cubic-bezier(.2,.8,.2,1) both}@keyframes growx{from{transform:scaleX(0)}}
+.daynav{display:flex;align-items:center;justify-content:space-between;margin:2px 0 12px}.daynav b{font-family:var(--disp);font-size:22px;text-transform:uppercase}.daynav button{width:42px;height:42px;border-radius:14px;border:1px solid var(--line2);background:transparent;display:grid;place-items:center;cursor:pointer;color:var(--bone)}.daynav button:disabled{opacity:.3}
+.chips.sm .chip{height:34px;padding:0 12px;font-size:13px}
+.meal .ib{background:rgba(255,180,58,.12);color:var(--amb)}
+.hcard{display:block;width:100%;text-align:left;cursor:pointer}.hcard .pb{height:8px;border-radius:8px;background:#16201e;overflow:hidden;margin-top:10px}.hcard .pb i{display:block;height:100%;border-radius:8px;background:var(--amb);width:var(--w)}
+.pfhero{display:flex;align-items:center;gap:16px;margin:4px 0 12px}.pfhero .av{width:72px;height:72px;border-radius:24px;background:linear-gradient(140deg,#17332a,#0d1715);border:1px solid rgba(53,255,132,.4);display:grid;place-items:center;font-family:var(--disp);font-weight:800;font-style:italic;font-size:40px;color:var(--sig);flex:none}
+.pfhero h1{margin:0 0 6px;font-size:36px}.pfhero .chips{gap:6px}.pfhero .pill{height:26px}
+.badges{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.badge{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;font-size:11px;line-height:1.2;color:var(--mut);font-weight:600}.badge .bi{width:54px;height:54px;border-radius:18px;display:grid;place-items:center;background:#0f1514;border:1px solid var(--line);color:var(--dim)}.badge.on{color:var(--bone)}.badge.on .bi{background:rgba(255,180,58,.12);border-color:rgba(255,180,58,.5);color:var(--amb)}
+.menu{margin:0 0 12px}.menu .sec{margin:0 0 8px}
