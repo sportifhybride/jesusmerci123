@@ -616,6 +616,7 @@ body:has(.cookie.show) .wafab{bottom:170px}
 .qopts button{padding:14px 16px;text-align:left;border-radius:10px;border:1px solid #2c3a36;background:#0b1110;color:#fff;font-size:15px;font-weight:700;cursor:pointer}
 .qopts button:hover{border-color:var(--green);background:#10241a}
 .qres h3{font-size:clamp(26px,3.6vw,38px);margin:6px 0 8px}.qres p{color:#d3dcd8}
+.qlvl span{display:none}.quizbox[data-niveau=deb] .qlvl span[data-n=deb],.quizbox[data-niveau=inter] .qlvl span[data-n=inter],.quizbox[data-niveau=av] .qlvl span[data-n=av],.quizbox[data-niveau=nc] .qlvl span[data-n=nc]{display:block}.qlvl a{color:var(--green);text-decoration:underline}
 .qprice span{display:none;font-weight:900;color:var(--green);font-size:20px}
 .qprice span:only-child,.quizbox[data-suivi=sans] .qprice span[data-s=sans],.quizbox[data-suivi=avec] .qprice span[data-s=avec]{display:inline}
 .qback{margin-top:16px;background:none;border:0;color:#a6b1ad;cursor:pointer;font-size:14px;padding:6px 0}

@@ -1000,8 +1000,9 @@ window.HC_NEWSLETTER_URL = 'https://whatsapp.com/channel/0029VbDwRxTCBtxDxqQPFq1
     if(!o) return aff('[data-step="1"]');
     if(['detente','perf','muscu'].indexOf(o) > -1 && !st.lieu) return aff('[data-step="2"]');
     if(o === 'muscu' && st.lieu === 'salle' && !st.seances) return aff('[data-step="3"]');
+    if(o === 'force' && !st.niveau) return aff('[data-step="5"]');
     if(['nutrition','course'].indexOf(o) === -1 && !st.suivi) return aff('[data-step="4"]');
-    q.dataset.suivi = st.suivi || '';
+    q.dataset.suivi = st.suivi || ''; q.dataset.niveau = st.niveau || '';
     aff('[data-res="' + cle() + '"]');
   }
   box.addEventListener('click', function(e){
