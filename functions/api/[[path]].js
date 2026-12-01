@@ -678,7 +678,7 @@ async function appLogin(request, env) {
   }
   const raw = hex(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.prepare(`INSERT INTO app_sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+90 days'))`).bind(await sha256hex(raw), userId).run();
-  const u = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok FROM app_users WHERE id = ?').bind(userId).first();
+  const u = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok, share, prefs FROM app_users WHERE id = ?').bind(userId).first();
   return json({ ok: true, user: publicApp(u) }, 200, { 'set-cookie': appCookie(raw, 90 * 86400) });
 }
 async function appMe(request, env) {
@@ -1170,7 +1170,7 @@ async function appProfile(request, env) {
   const pick = (v, list) => (list.includes(v) ? v : '');
   await env.DB.prepare(`UPDATE app_users SET prenom = ?, age = ?, sexe = ?, poids = ?, taille = ?, objectif = ?, niveau = ?, lang = ?, parent_ok = ?, updated_at = datetime('now') WHERE id = ?`)
     .bind(prenom, age, pick(b.sexe, ['h', 'f', 'x']), poids, taille, pick(b.objectif, ['force', 'muscle', 'perte', 'course', 'forme']), pick(b.niveau, ['debutant', 'intermediaire', 'avance']), pick(b.lang, ['fr', 'en', 'es']) || 'fr', age < 18 ? 1 : 0, u.id).run();
-  const n = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok FROM app_users WHERE id = ?').bind(u.id).first();
+  const n = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok, share, prefs FROM app_users WHERE id = ?').bind(u.id).first();
   return json({ ok: true, user: publicApp(n) });
 }
 async function appRecords(request, env) {

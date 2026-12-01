@@ -36,7 +36,8 @@ var ALL=['today','stats','recent','nutrition','tools','records','cycle','program
 var DEF=['today','stats','recent','nutrition','tools','records'];
 function order(){
   var u=A.user(),h=u&&u.prefs&&Array.isArray(u.prefs.home)?u.prefs.home.filter(function(x){return ALL.indexOf(x)>=0}):null;
-  return h||DEF.slice();
+  h=h||DEF.slice();
+  return u&&u.sexe==='f'?h:h.filter(function(x){return x!=='cycle'});
 }
 var hs=null;
 function openHome(){
@@ -44,7 +45,7 @@ function openHome(){
   var list=order();
   function close(){hs.close();hs=null}
   function draw(){
-    var off=ALL.filter(function(x){return list.indexOf(x)<0});
+    var off=ALL.filter(function(x){return list.indexOf(x)<0&&(x!=='cycle'||(A.user()||{}).sexe==='f')});
     hs.sh.innerHTML='<div class="grab"></div><div class="sh-head"><h2>'+esc(t('hm_title'))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x',20)+'</button></div><p class="muted small" style="margin:0 0 12px">'+esc(t('hm_intro'))+'</p>'
      +list.map(function(k,i){return '<div class="item"><span class="tx"><b>'+esc(t('hm_'+k))+'</b></span><button class="iconbtn" type="button" data-up="'+i+'" aria-label="up"'+(i===0?' disabled':'')+'>'+ic('up',18)+'</button><button class="iconbtn" type="button" data-dn="'+i+'" aria-label="down"'+(i===list.length-1?' disabled':'')+'>'+ic('down',18)+'</button><button class="iconbtn" type="button" data-rm="'+i+'" aria-label="remove">'+ic('x',18)+'</button></div>'}).join('')
      +(off.length?'<div class="sechead"><h2>'+esc(t('hm_off'))+'</h2></div>'+off.map(function(k){return '<div class="item"><span class="tx"><b>'+esc(t('hm_'+k))+'</b></span><button class="iconbtn" type="button" data-add="'+k+'" aria-label="add">'+ic('plus',18)+'</button></div>'}).join(''):'')

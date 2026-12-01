@@ -42,9 +42,14 @@ function how(tg){
 function goalCard(tg){
   var u=A.user()||{},w=+u.poids||70;
   if((+u.age||30)<18)return '<div class="card"><div class="lbl">'+esc(t('tw_title'))+'</div><p class="small muted" style="margin:8px 0 0">'+esc(t('nu_minor'))+'</p></div>';
-  var lo=Math.max(minWeight(),Math.round(w-30)),hi=Math.round(w+20),o='<option value="">'+esc(t('tw_none'))+'</option>';
-  for(var v=hi;v>=lo;v--){o+='<option value="'+v+'"'+(+prefs().tw===v?' selected':'')+'>'+v+' kg</option>'}
-  return '<div class="card"><div class="lbl">'+esc(t('tw_title'))+'</div><div class="field" style="margin:8px 0 0"><label for="twsel" class="small muted">'+esc(t('tw_pick').replace('{w}',T().nf(w,1)))+'</label><select id="twsel">'+o+'</select></div>'
+  var lo=Math.max(minWeight(),Math.round(w-30)),hi=Math.round(w+20),cur=+prefs().tw||w;
+  cur=Math.min(hi,Math.max(lo,cur));
+  var pct=function(v){return (v-lo)/(hi-lo)*100};
+  return '<div class="card"><div class="lbl">'+esc(t('tw_title'))+'</div><p class="small muted" style="margin:6px 0 0">'+esc(t('tw_hint'))+'</p>'
+   +'<div class="twval"><b id="twv">'+T().nf(cur,1)+'</b><small> kg</small></div>'
+   +'<input id="twr" class="twr" type="range" min="'+lo+'" max="'+hi+'" step="0.5" value="'+cur+'" style="--p:'+pct(cur).toFixed(1)+'%" aria-label="'+esc(t('tw_title'))+'">'
+   +'<div class="twlab"><span>'+lo+' kg</span><span>'+esc(t('tw_now'))+' '+T().nf(w,1)+' kg</span><span>'+hi+' kg</span></div>'
+   +(+prefs().tw?'<button class="btn alt sm" type="button" id="twclr" style="margin-top:10px">'+esc(t('tw_clear'))+'</button>':'')
    +(tg.tw&&tg.goal!=='keep'?'<p class="small" style="margin:10px 0 0;color:var(--sig)">'+esc(t(tg.goal==='cut'?'tw_cut':'tw_gain').replace('{kg}',T().nf(Math.abs(tg.tw-w),1)).replace('{w}',tg.weeks))+'</p>':'')+'</div>';
 }
 function meals(d){return E.filter(function(e){return e.kind==='meal'&&e.day===d})}
@@ -174,7 +179,10 @@ function navy(){
   return v>=3&&v<=60?Math.round(v*10)/10:null;
 }
 function bind(root){
-  var tws=root.querySelector('#twsel');if(tws)tws.onchange=function(){A.api('app/prefs',{prefs:{tw:tws.value===''?null:+tws.value}}).then(function(d){var u=A.user();if(u)u.prefs=d.prefs;A.refresh()}).catch(function(){A.toast(t('net_err'))})};
+  var twr=root.querySelector('#twr');
+  function twSave(v){A.api('app/prefs',{prefs:{tw:v}}).then(function(d){var u=A.user();if(u)u.prefs=d.prefs;A.refresh()}).catch(function(){A.toast(t('net_err'))})}
+  if(twr){var w0=+(A.user()||{}).poids||70;twr.oninput=function(){var v=+twr.value,mn=+twr.min,mx=+twr.max;twr.style.setProperty('--p',((v-mn)/(mx-mn)*100).toFixed(1)+'%');root.querySelector('#twv').textContent=T().nf(v,1)};twr.onchange=function(){var v=+twr.value;twSave(Math.abs(v-w0)<0.25?null:v)}}
+  var twc=root.querySelector('#twclr');if(twc)twc.onclick=function(){twSave(null)};
   [].forEach.call(root.querySelectorAll('[data-nd]'),function(b){b.onclick=function(){var n=T().addDays(T().pd(day||today()),+b.dataset.nd),y=T().ymd(n);if(y<=today()){day=y;A.refresh()}}});
   [].forEach.call(root.querySelectorAll('[data-nu]'),function(b){b.onclick=function(){openAdd(b.dataset.nu)}});
   [].forEach.call(root.querySelectorAll('[data-wa]'),function(b){b.onclick=function(){

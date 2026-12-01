@@ -40,8 +40,9 @@ function profileForm(u,first){
   return '<div class="field"><label for="f_prenom">'+esc(t('prenom'))+'</label><input id="f_prenom" type="text" maxlength="40" autocomplete="given-name" value="'+esc(d.prenom)+'"></div>'
   +'<div class="row2"><div class="field"><label for="f_age">'+esc(t('age'))+'</label><input id="f_age" type="number" inputmode="numeric" min="14" max="100" value="'+esc(d.age)+'"></div>'
   +'<div class="field"><label>'+esc(t('sexe'))+'</label>'+chips('sexe',['h','f','x'],d.sexe,'sx_')+'</div></div>'
-  +'<div class="row2"><div class="field"><label for="f_poids">'+esc(t('poids'))+'</label><input id="f_poids" type="number" inputmode="decimal" step="0.1" value="'+esc(d.poids)+'"></div>'
-  +'<div class="field"><label for="f_taille">'+esc(t('taille'))+'</label><input id="f_taille" type="number" inputmode="decimal" step="1" value="'+esc(d.taille)+'"></div></div>'
+  +'<div class="row3 lab3"><div class="field"><label for="f_poids">'+esc(t('poids'))+'</label><input id="f_poids" type="number" inputmode="decimal" step="0.1" value="'+esc(d.poids)+'"></div>'
+  +'<div class="field"><label for="f_taille">'+esc(t('taille'))+'</label><input id="f_taille" type="number" inputmode="decimal" step="1" value="'+esc(d.taille)+'"></div>'
+  +'<div class="field"><label for="f_bf">'+esc(t('pf_bf'))+'</label><input id="f_bf" type="number" inputmode="decimal" step="0.1" min="3" max="60" value="'+esc(d.bf!==undefined?d.bf:(window.HC_NUTRI&&window.HC_NUTRI.lastBF&&window.HC_NUTRI.lastBF()!=null?window.HC_NUTRI.lastBF():''))+'"></div></div><p class="muted small" style="margin:-6px 0 14px">'+esc(t('pf_bf_d'))+'</p>'
   +'<div class="field"><label>'+esc(t('objectif'))+'</label>'+chips('objectif',['force','muscle','perte','course','forme'],d.objectif,'o_')+'</div>'
   +'<div class="field"><label>'+esc(t('niveau'))+'</label>'+chips('niveau',['debutant','intermediaire','avance'],d.niveau,'n_')+'</div>'
   +'<label class="consent" id="parentBox" hidden><input type="checkbox" id="f_parent"'+(d.parent_ok?' checked':'')+'><span>'+esc(t('parent'))+'</span></label>'
@@ -49,21 +50,22 @@ function profileForm(u,first){
 }
 function bindProfile(){
   var sel={};
-  var inputs=['f_prenom','f_age','f_poids','f_taille'].map(function(id){return document.getElementById(id)});
+  var inputs=['f_prenom','f_age','f_poids','f_taille','f_bf'].map(function(id){return document.getElementById(id)});
   ['sexe','objectif','niveau'].forEach(function(n){var el=document.querySelector('[data-ch="'+n+'"]');var on=el.querySelector('.on');sel[n]=on?on.dataset.v:'';el.onclick=function(e){var b=e.target.closest('.chip');if(!b)return;[].forEach.call(el.children,function(c){c.classList.remove('on')});if(sel[n]===b.dataset.v){sel[n]=''}else{b.classList.add('on');sel[n]=b.dataset.v}}});
   function ageCheck(){var a=parseInt(document.getElementById('f_age').value,10);document.getElementById('parentBox').hidden=!(a>=14&&a<18)}
   document.getElementById('f_age').oninput=ageCheck;ageCheck();
   document.getElementById('save').onclick=function(){
     var er=document.getElementById('err');er.className='err';er.textContent='';
     var prenom=inputs[0].value.trim(),age=parseInt(inputs[1].value,10),poids=parseFloat(String(inputs[2].value).replace(',','.')),taille=parseFloat(String(inputs[3].value).replace(',','.'));
-    var parent=document.getElementById('f_parent').checked;
+    var parent=document.getElementById('f_parent').checked,bf=parseFloat(String(inputs[4].value).replace(',','.'));
     if(!prenom)return er.textContent=t('err_prenom');
     if(!(age>=14&&age<=100))return er.textContent=t('err_age');
     if(age<18&&!parent)return er.textContent=t('err_parent');
     if(!(poids>=30&&poids<=300))return er.textContent=t('err_poids');
     if(!(taille>=120&&taille<=230))return er.textContent=t('err_taille');
+    if(inputs[4].value!==''&&!(bf>=3&&bf<=60))return er.textContent=t('bf_err');
     var b=document.getElementById('save');b.disabled=true;
-    api('app/profile',{prenom:prenom,age:age,sexe:sel.sexe,poids:poids,taille:taille,objectif:sel.objectif,niveau:sel.niveau,lang:lang,parent_ok:parent}).then(function(d){user=d.user;draft={};closeEdit();toast(t('saved'));start()})
+    api('app/profile',{prenom:prenom,age:age,sexe:sel.sexe,poids:poids,taille:taille,objectif:sel.objectif,niveau:sel.niveau,lang:lang,parent_ok:parent}).then(function(d){user=d.user;draft={};var N=window.HC_NUTRI,prev=N&&N.lastBF?N.lastBF():null;return (bf>=3&&bf<=60&&bf!==prev?api('app/nutri-add',{kind:'bodyfat',value:bf,day:window.HC_TRAIN.u.today()}).then(function(){if(N)N.reset()}):Promise.resolve())}).then(function(){closeEdit();toast(t('saved'));start()})
       .catch(function(e){b.disabled=false;er.textContent=(e instanceof TypeError)?t('net_err'):e.message});
   };
 }
@@ -73,7 +75,7 @@ function onboarding(){
 }
 function bindLang(redraw){[].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){
   var keep=readDraft();setLang(b.dataset.lang);draft=keep;redraw()}})}
-function readDraft(){var g=function(id){var e=document.getElementById(id);return e?e.value:undefined};var o={};var p=g('f_prenom');if(p!==undefined){o.prenom=p;o.age=g('f_age');o.poids=g('f_poids');o.taille=g('f_taille');['sexe','objectif','niveau'].forEach(function(n){var el=root.querySelector('[data-ch="'+n+'"] .on');o[n]=el?el.dataset.v:''});var pc=document.getElementById('f_parent');o.parent_ok=pc?pc.checked:false}return o}
+function readDraft(){var g=function(id){var e=document.getElementById(id);return e?e.value:undefined};var o={};var p=g('f_prenom');if(p!==undefined){o.prenom=p;o.age=g('f_age');o.poids=g('f_poids');o.taille=g('f_taille');o.bf=g('f_bf');['sexe','objectif','niveau'].forEach(function(n){var el=root.querySelector('[data-ch="'+n+'"] .on');o[n]=el?el.dataset.v:''});var pc=document.getElementById('f_parent');o.parent_ok=pc?pc.checked:false}return o}
 
 window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},refresh:function(){if(user&&user.complete)app()},go:function(tb){tab=tb;tool=null;window.scrollTo(0,0);app()}};
 /* ---------- application ---------- */
@@ -93,7 +95,7 @@ function viewHome(){
    +'<button class="btn alt sm" type="button" data-m="home" style="margin:18px 0 0">'+esc(t('hm_btn'))+'</button>';
 }
 var BADGES=[['b_first',function(x){return x.sessions>=1}],['b_10',function(x){return x.sessions>=10}],['b_25',function(x){return x.sessions>=25}],['b_50',function(x){return x.sessions>=50}],['b_km50',function(x){return x.km>=50}],['b_km100',function(x){return x.km>=100}],['b_streak4',function(x){return x.streak>=4}],['b_pr',function(x){return x.prs>=1}],['b_vol10',function(x){return x.vol>=10000}],['b_long10',function(x){return x.longest>=10}]];
-function mrow(act,icon,c,title,sub){return '<div class="sec" data-m="'+act+'" style="--c:'+c+'"><div class="ic-b">'+window.HC_UI.icon(icon,22)+'</div><div><h3>'+esc(title)+'</h3><p>'+esc(sub)+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>'}
+function mrow(act,icon,c,title,sub,right){return '<div class="sec" data-m="'+act+'" style="--c:'+c+'"><div class="ic-b">'+window.HC_UI.icon(icon,22)+'</div><div><h3>'+esc(title)+'</h3><p>'+esc(sub)+'</p></div>'+(right||'<span class="chev">'+window.HC_UI.icon('right',18)+'</span>')+'</div>'}
 function viewMe(){
   var isIos=/iphone|ipad|ipod/i.test(navigator.userAgent),standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   var st=window.HC_TRAIN.statsFor(),ini=(user.prenom||'?').trim().charAt(0).toUpperCase(),nf=window.HC_TRAIN.u.nf;
@@ -103,11 +105,11 @@ function viewMe(){
   return '<div class="top">'+brand()+'</div>'
    +'<div class="pfhero"><div class="av">'+esc(ini)+'</div><div style="min-width:0"><h1>'+esc(user.prenom)+'</h1><div class="chips">'+pills+'</div></div></div>'
    +'<div class="sechead"><h2>'+esc(t('pf_stats'))+'</h2></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px">'+stat(st.sessions,t('pf_sessions'))+stat(nf(st.km,0),t('pf_km'))+stat(nf(st.vol/1000,1),t('pf_vol'))+stat(st.streak,t('pf_streak'))+'</div>'
-   +'<div class="sechead"><h2>'+esc(t('pf_badges'))+'</h2></div><div class="card"><div class="badges">'+BADGES.map(function(b){var on=b[1](st);return '<div class="badge'+(on?' on':'')+'"><span class="bi">'+window.HC_UI.icon(on?'trophy':'flame',24)+'</span>'+esc(t(b[0]))+'</div>'}).join('')+'</div></div>'
+   +(window.HC_SPORT?window.HC_SPORT.played():'')+'<div class="sechead"><h2>'+esc(t('pf_badges'))+'</h2></div><div class="card"><div class="badges">'+BADGES.map(function(b){var on=b[1](st);return '<div class="badge'+(on?' on':'')+'"><span class="bi">'+window.HC_UI.icon(on?'trophy':'flame',24)+'</span>'+esc(t(b[0]))+'</div>'}).join('')+'</div></div>'
    +'<div class="menu"><div class="sechead"><h2>'+esc(t('pf_app'))+'</h2></div>'
    +mrow('edit','user','#35ff84',t('pf_edit'),t('pf_edit_d'))
    +mrow('conn','run','#fc4c02',t('pf_conn'),strava.connected?t('im_connected'):t('pf_conn_d'))
-   +mrow('share','heart','#ff5a66',t('pf_share'),user.share===false?t('pf_share_off'):t('pf_share_on'))+mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+mrow('home','home','#35ff84',t('hm_title'),t('hm_row_d'))+mrow('cycle','heart','#ff5a66',t('cy_title'),t('cy_row_d'))+mrow('guide','tools','#ffb43a',t('gd_title'),t('gd_row_d'))+'</div>'
+   +mrow('share','heart','#ff5a66',t('pf_share'),user.share===false?t('pf_share_off'):t('pf_share_on'),'<span class="sw'+(user.share===false?'':' on')+'" role="switch" aria-checked="'+(user.share===false?'false':'true')+'"><i></i>'+esc(t(user.share===false?'sh_off':'sh_on'))+'</span>')+mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('home','home','#35ff84',t('hm_title'),t('hm_row_d'))+(user.sexe==='f'?mrow('cycle','heart','#ff5a66',t('cy_title'),t('cy_row_d')):'')+mrow('guide','tools','#ffb43a',t('gd_title'),t('gd_row_d'))+'</div>'
    +'<div class="sechead"><h2>'+esc(t('lang'))+'</h2></div>'+langBar().replace('class="langs"','class="langs" style="justify-content:flex-start;margin-top:0"')+inst
    +'<div class="sechead"><h2>'+esc(t('pf_help'))+'</h2></div><div class="chips"><a class="chip" href="'+WA+'" target="_blank" rel="noopener">'+esc(t('wa'))+'</a><a class="chip" href="'+IG+'" target="_blank" rel="noopener">'+esc(t('insta'))+'</a></div>'
    +'<button class="btn alt" id="out" type="button" style="margin-top:26px">'+esc(t('logout'))+'</button><p class="muted small" style="margin-top:16px">'+esc(t('legal'))+'</p>';

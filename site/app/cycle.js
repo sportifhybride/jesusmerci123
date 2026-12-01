@@ -5,7 +5,7 @@ var A=window.HC_APP,t=A.t,esc=A.esc,U=window.HC_UI,C=[],loaded=false,failed=fals
 function T(){return window.HC_TRAIN.u}
 function ic(n,s){return U.icon(n,s||20)}
 function $(id){return document.getElementById(id)}
-function eligible(){var u=A.user()||{};return u.sexe==='f'||(u.prefs&&u.prefs.cycle===1)}
+function eligible(){var u=A.user()||{};return u.sexe==='f'}
 function load(){failed=false;return A.api('app/cycle').then(function(d){C=d.cycles||[];loaded=true}).catch(function(){failed=true;loaded=true})}
 function ready(){return loaded}
 function reset(){C=[];loaded=false;failed=false}
@@ -36,7 +36,7 @@ function card(){
   var col={mens:'#ff5a66',fol:'#35ff84',ovu:'#ffd84a',lut:'#c98aff',late:'#8d9a96'}[s.ph];
   var left=s.toNext>=0?t('cy_in').replace('{n}',s.toNext):t('cy_late').replace('{n}',-s.toNext);
   return '<div class="card"><div class="cockpit"><div class="rwrap">'+U.ring(Math.min(1,s.day/s.st.len),118,col,11)+'<div class="mid"><b>'+s.day+'</b><span>/ '+s.st.len+'</span></div></div><div style="min-width:0"><div class="lbl">'+esc(t('cy_day'))+'</div><span class="pill" style="border-color:'+col+';color:'+col+'">'+esc(t('cy_ph_'+s.ph))+'</span><p class="small muted" style="margin:10px 0 0">'+esc(t('cy_next'))+' : '+esc(dlong(s.next))+' ('+esc(left)+')</p></div></div>'
-   +(s.open?'<p class="small muted" style="margin:12px 0 0">'+esc(t('cy_endest'))+' : '+esc(dlong(s.endEst))+'</p>':'')+'</div>';
+   +'<p class="small" style="margin:12px 0 0">'+esc(t('cy_i_'+s.ph))+'</p>'+(s.open?'<p class="small muted" style="margin:12px 0 0">'+esc(t('cy_endest'))+' : '+esc(dlong(s.endEst))+'</p>':'')+'</div>';
 }
 function tips(){
   var s=state();if(!s)return '';
@@ -88,7 +88,7 @@ function draw(){
 }
 function open(){
   if(sheet)return;sheet=T().openSheet(true,'cyc');sheet.sh.classList.add('pad');
-  var u=A.user();if(u&&u.prefs&&u.prefs.cycle!==1&&u.sexe!=='f')A.api('app/prefs',{prefs:{cycle:1}}).then(function(d){u.prefs=d.prefs}).catch(function(){});
+  if(!eligible()){closeSheet();return}
   draw();if(!loaded)load().then(draw);
   sheet.bg.onclick=closeSheet;
   sheet.sh.onclick=function(e){

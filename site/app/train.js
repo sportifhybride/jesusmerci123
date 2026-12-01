@@ -314,6 +314,7 @@ function openDetail(id){
     var km=w.data.dist_m/1000;
     h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(km,2)+'</b></div><div class="kv"><span>'+esc(t('r_time'))+'</span><b>'+durTxt(w.data.time_s)+'</b></div><div class="kv"><span>'+esc(t('r_pace'))+'</span><b>'+pace(w.data.time_s/km)+' '+esc(t('r_min_km'))+'</b></div>'+(w.data.hr?'<div class="kv"><span>'+esc(t('r_hr'))+'</span><b>'+w.data.hr+'</b></div>':'')+'</div>';
   }
+  if(w.kind==='other'&&w.data)h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('sp_kcal'))+'</span><b>'+(w.data.kcal||0)+' kcal</b></div></div>';
   h+='<button class="btn danger" type="button" data-a="del">'+ic('trash',18)+esc(t('h_del'))+'</button>';
   d.sh.innerHTML=h;d.bg.onclick=d.close;
   var armed=false;
@@ -326,8 +327,9 @@ function openDetail(id){
   };
 }
 function durTxt(s){var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=Math.round(s%60);return (h?h+':'+pad(m):m)+':'+pad(x)}
-function wTitle(w){return w.title||(w.kind==='run'?t('ty_'+((w.data&&w.data.type)||'easy'))+' · '+t('g_run').toLowerCase():t('lg_strength'))}
+function wTitle(w){if(w.kind==='other'&&w.data&&w.data.sport&&window.HC_SPORT)return window.HC_SPORT.name(w.data.sport);return w.title||(w.kind==='run'?t('ty_'+((w.data&&w.data.type)||'easy'))+' · '+t('g_run').toLowerCase():t('lg_strength'))}
 function itemHtml(w){
+  if(w.kind==='other'){var k=(w.data&&w.data.kcal)||0;return '<button class="item" type="button" data-w="'+w.id+'"><span class="ib s">'+ic('flame',22)+'</span><span class="tx"><b>'+esc(wTitle(w))+'</b><span>'+esc(dlabel(w.day)+' · '+w.duration_min+' min')+'</span></span><span class="rt">'+k+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> kcal</span></span></button>'}
   var strength=w.kind==='strength',sub=dlabel(w.day)+' · '+w.duration_min+' min',rt='';
   if(strength){rt=wSets(w)+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> '+esc(wSets(w)===1?t('set').toLowerCase():t('sm_sets'))+'</span>'}
   else if(w.data){var km=w.data.dist_m/1000;rt=nf(km,1)+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> km</span>';sub+=' · '+pace(w.data.time_s/km)+t('r_min_km')}
@@ -347,7 +349,7 @@ function homeBlocks(){
   var week='<div class="week">'+days.map(function(k,i){var d=addDays(mon,i),ds=ymd(d);return '<div class="wd'+(set[ds]?' done':'')+(ds===ymd(td)?' today':'')+'"><i>'+(set[ds]?ic('check',16):d.getDate())+'</i>'+esc(t(k))+'</div>'}).join('')+'</div>';
   var h='<div class="hero"><div class="cockpit"><div class="rwrap">'+U.ring(Math.min(1,sess/goal),118,st.color,11)+'<div class="mid"><b>'+sess+'</b><span>/ '+goal+'</span></div></div>'
    +'<div style="min-width:0"><div class="lbl" style="margin-bottom:8px">'+esc(t('wk_title'))+'</div><span class="pill '+st.pill+'">'+esc(t('st_'+st.st))+'</span><p class="small muted" style="margin:10px 0 0;line-height:1.4">'+esc(t('st_'+st.st+'_d'))+'</p></div></div>'+week+'</div>';
-  h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+importRow();
+  h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button><button type="button" class="sp" data-act="sport"><span class="ib">'+ic('flame',20)+'</span>'+esc(t('qa_sport'))+'</button></div>'+importRow();
   var todayH=h;
   if(!W.length){return {today:h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><h3>'+esc(t('empty_t'))+'</h3><p class="small muted" style="margin:6px 0 0">'+esc(t('empty_d'))+'</p></div>'}}
   var n4=weekly(8,function(){return 1}),v8=weekly(8,wVol),k8=weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:0});
@@ -387,7 +389,7 @@ function listBody(){
   return '<div style="margin-top:6px">'+W.map(itemHtml).join('')+'</div>';
 }
 function list(){
-  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_train'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+importRow();
+  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_train'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button><button type="button" class="sp" data-act="sport"><span class="ib">'+ic('flame',20)+'</span>'+esc(t('qa_sport'))+'</button></div>'+importRow()+'<div class="sec" data-go="tools" data-tool-go="plan" style="--c:#42b8ff;margin-top:10px"><div class="ic-b">'+ic('prog',22)+'</div><div><h3>'+esc(t('pf_plan'))+'</h3><p>'+esc(t('pf_plan_d'))+'</p></div><span class="chev">'+ic('right',18)+'</span></div>';
   h+='<div class="seg" style="margin-top:14px">'+[['hist','h_title'],['prog','t_prog'],['plan','pg_title']].map(function(x){return '<button type="button" data-tr="'+x[0]+'" class="'+(trTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
   if(trTab==='plan'&&window.HC_PROG)return h+window.HC_PROG.body();
   if(!loaded)return h+loadingCard();
@@ -449,7 +451,7 @@ function profileStats(){
 /* ---------- liaison des événements (après chaque rendu) ---------- */
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-act]'),function(b){b.onclick=function(){
-    var a=b.dataset.act;if(a==='strength')openStrength();else if(a==='run')openRun();else if(a==='import')openImport();else if(a==='strava')stravaAct(b);else if(a==='retry'){loaded=false;A.refresh();load().then(A.refresh)}
+    var a=b.dataset.act;if(a==='strength')openStrength();else if(a==='run')openRun();else if(a==='sport'&&window.HC_SPORT)window.HC_SPORT.open();else if(a==='import')openImport();else if(a==='strava')stravaAct(b);else if(a==='retry'){loaded=false;A.refresh();load().then(A.refresh)}
   }});
   [].forEach.call(root.querySelectorAll('[data-w]'),function(b){b.onclick=function(){openDetail(+b.dataset.w)}});
   [].forEach.call(root.querySelectorAll('[data-tr]'),function(b){b.onclick=function(){trTab=b.dataset.tr;A.refresh()}});
