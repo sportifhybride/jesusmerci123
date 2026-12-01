@@ -9,13 +9,43 @@ function today(){return T().today()}
 function load(){failed=false;return A.api('app/nutrition').then(function(d){E=d.entries||[];loaded=true}).catch(function(){failed=true;loaded=true})}
 function ready(){return loaded}
 function reset(){E=[];loaded=false;failed=false;day=''}
+function prefs(){return (A.user()||{}).prefs||{}}
+function lastBF(){var l=E.filter(function(e){return e.kind==='bodyfat'});return l.length?l[0].value:null}
+function bfList(){return E.filter(function(e){return e.kind==='bodyfat'}).sort(function(a,b){return a.day<b.day?-1:a.day>b.day?1:a.id-b.id})}
+function bfCat(v){var s=(A.user()||{}).sexe,cut=s==='f'?[14,21,25,32]:s==='h'?[6,14,18,25]:[10,17,21,28];return v<cut[0]?'bf_c1':v<cut[1]?'bf_c2':v<cut[2]?'bf_c3':v<cut[3]?'bf_c4':'bf_c5'}
+function minWeight(){var u=A.user()||{},h=(+u.taille||175)/100;return Math.ceil(18.5*h*h)}
+/* Formules : Mifflin-St Jeor (propre à chaque sexe) ou Katch-McArdle si la masse grasse est connue */
 function target(){
-  var u=A.user()||{},w=+u.poids||70,h=+u.taille||175,a=+u.age||30,minor=a<18;
-  var bmr=10*w+6.25*h-5*a+(u.sexe==='h'?5:u.sexe==='f'?-161:-78),k=bmr*1.55;
-  var g=minor?'keep':(u.objectif==='perte'?'cut':u.objectif==='muscle'?'gain':'keep');
-  k=g==='cut'?k*0.85:g==='gain'?k*1.1:k;
-  var p=w*(g==='cut'?2:1.8),f=w*0.9,c=Math.max(0,(k-p*4-f*9)/4);
-  return {kcal:Math.round(k/10)*10,p:Math.round(p),c:Math.round(c),f:Math.round(f)};
+  var u=A.user()||{},w=+u.poids||70,h=+u.taille||175,a=+u.age||30,minor=a<18,sx=u.sexe,pf=prefs(),bf=lastBF(),bmr,method;
+  if(bf>0){bmr=370+21.6*w*(1-bf/100);method='katch'}else{bmr=10*w+6.25*h-5*a+(sx==='h'?5:sx==='f'?-161:-78);method='mifflin'}
+  var tdee=bmr*1.55,tw=+pf.tw||0,goal;
+  if(minor)goal='keep';else if(tw&&tw<w-0.4)goal='cut';else if(tw&&tw>w+0.4)goal='gain';else if(tw)goal='keep';else goal=u.objectif==='perte'?'cut':u.objectif==='muscle'?'gain':'keep';
+  var delta=0,rate=0;
+  if(goal==='cut'){rate=w*0.005;delta=-Math.min(tdee*0.25,rate*7700/7)}
+  else if(goal==='gain'){rate=w*0.0025;delta=Math.max(150,rate*7700/7)}
+  var floor=sx==='f'?1200:sx==='h'?1500:1350,k=Math.max(floor,tdee+delta);
+  var p=w*(goal==='cut'?2:1.8),f=sx==='f'?Math.max(w*1.0,k*0.25/9):Math.max(w*0.8,k*0.2/9),c=Math.max(0,(k-p*4-f*9)/4);
+  var weeks=tw&&goal!=='keep'&&rate?Math.ceil(Math.abs(tw-w)/rate):0;
+  return {kcal:Math.round(k/10)*10,p:Math.round(p),c:Math.round(c),f:Math.round(f),bmr:Math.round(bmr),tdee:Math.round(tdee),method:method,goal:goal,delta:Math.round(delta),rate:rate,weeks:weeks,tw:tw,floored:k>tdee+delta+1};
+}
+function how(tg){
+  var u=A.user()||{},nfn=T().nf,sx=u.sexe==='f'?t('sx_f'):u.sexe==='h'?t('sx_h'):t('sx_x');
+  var l=[t(tg.method==='katch'?'nu_how_k':'nu_how_m').replace('{bmr}',tg.bmr).replace('{sx}',sx.toLowerCase()),t('nu_how_t').replace('{tdee}',tg.tdee)];
+  if(tg.goal==='cut')l.push(t('nu_how_cut').replace('{d}',Math.abs(tg.delta)).replace('{r}',nfn(tg.rate,2)));
+  else if(tg.goal==='gain')l.push(t('nu_how_gain').replace('{d}',tg.delta).replace('{r}',nfn(tg.rate,2)));
+  else l.push(t('nu_how_keep'));
+  if(tg.weeks)l.push(t('nu_how_eta').replace('{w}',tg.weeks).replace('{kg}',nfn(tg.tw,1)));
+  if(tg.floored)l.push(t('nu_how_floor'));
+  l.push(t('nu_how_macros'));
+  return l.map(function(x){return '<p class="small" style="margin:0 0 8px">'+esc(x)+'</p>'}).join('');
+}
+function goalCard(tg){
+  var u=A.user()||{},w=+u.poids||70;
+  if((+u.age||30)<18)return '<div class="card"><div class="lbl">'+esc(t('tw_title'))+'</div><p class="small muted" style="margin:8px 0 0">'+esc(t('nu_minor'))+'</p></div>';
+  var lo=Math.max(minWeight(),Math.round(w-30)),hi=Math.round(w+20),o='<option value="">'+esc(t('tw_none'))+'</option>';
+  for(var v=hi;v>=lo;v--){o+='<option value="'+v+'"'+(+prefs().tw===v?' selected':'')+'>'+v+' kg</option>'}
+  return '<div class="card"><div class="lbl">'+esc(t('tw_title'))+'</div><div class="field" style="margin:8px 0 0"><label for="twsel" class="small muted">'+esc(t('tw_pick').replace('{w}',T().nf(w,1)))+'</label><select id="twsel">'+o+'</select></div>'
+   +(tg.tw&&tg.goal!=='keep'?'<p class="small" style="margin:10px 0 0;color:var(--sig)">'+esc(t(tg.goal==='cut'?'tw_cut':'tw_gain').replace('{kg}',T().nf(Math.abs(tg.tw-w),1)).replace('{w}',tg.weeks))+'</p>':'')+'</div>';
 }
 function meals(d){return E.filter(function(e){return e.kind==='meal'&&e.day===d})}
 function tot(d){var o={kcal:0,p:0,c:0,f:0};meals(d).forEach(function(m){o.kcal+=m.kcal||0;o.p+=m.p||0;o.c+=m.c||0;o.f+=m.f||0});return o}
@@ -49,8 +79,9 @@ function view(){
   h+='<div class="daynav"><button type="button" data-nd="-1" aria-label="-">'+ic('left',18)+'</button><b>'+esc(day===td?t('nu_today'):T().dlabel(day,false))+'</b><button type="button" data-nd="1" aria-label="+"'+(day>=td?' disabled':'')+'>'+ic('right',18)+'</button></div>';
   h+='<div class="card"><div class="cockpit"><div class="rwrap">'+U.ring(Math.min(1,s.kcal/tg.kcal),118,left<0?'#ff5a66':'#ffb43a',11)+'<div class="mid"><b>'+Math.round(s.kcal)+'</b></div></div><div style="min-width:0"><div class="lbl">'+esc(t('nu_target'))+'</div><div style="font-family:var(--disp);font-size:28px;font-weight:800">'+tg.kcal+' <small class="muted">kcal</small></div><span class="pill'+(left<0?' bad':'')+'">'+(left>=0?Math.round(left)+' '+esc(t('nu_left')):Math.round(-left)+' '+esc(t('nu_over')))+'</span></div></div>'
    +bar(t('nu_p'),s.p,tg.p,'#ff5a66','g')+bar(t('nu_c'),s.c,tg.c,'#42b8ff','g')+bar(t('nu_f'),s.f,tg.f,'#ffb43a','g')
-   +'<p class="small muted" style="margin:14px 0 0">'+esc(t('nu_target_d'))+'</p></div>';
-  h+='<button class="btn" type="button" data-nu="add">'+ic('plus',18)+' '+esc(t('nu_add'))+'</button>';
+   +'</div>';
+  h+='<details class="card" style="padding:12px 16px"><summary style="cursor:pointer;font-weight:700">'+esc(t('nu_how_t0'))+'</summary><div style="margin-top:10px">'+how(tg)+'</div></details>'+goalCard(tg);
+  h+='<button class="btn" type="button" data-nu="photo" style="margin-top:6px">'+ic('search',18)+' '+esc(t('nu_photo_cta'))+'</button><p class="small muted" style="margin:6px 2px 10px">'+esc(t('nu_photo_d'))+'</p><button class="btn alt" type="button" data-nu="add">'+ic('plus',18)+' '+esc(t('nu_add'))+'</button>';
   h+='<div class="sechead"><h2>'+esc(t('nu_meal'))+'</h2></div>';
   if(failed)h+='<p class="muted">'+esc(t('net_err'))+'</p>';
   else if(!ms.length)h+='<p class="muted">'+esc(t('nu_none'))+'</p>';
@@ -68,7 +99,8 @@ function view(){
     h+='<div class="row2"><div><div class="lbl">'+esc(t('w_cur'))+'</div><div class="big" style="font-size:34px">'+nf(last.value,1)+' <small>kg</small></div></div>'+(diff!=null?'<div><div class="lbl">'+esc(t('w_diff'))+'</div><div class="big" style="font-size:34px">'+(diff>0?'+':'')+nf(diff,1)+' <small>kg</small></div></div>':'')+'</div>';
     if(ws.length>1)h+='<div class="chart">'+U.line(ws.slice(-30).map(function(w){return {x:T().pd(w.day).getTime(),y:w.value,l:T().shortd(T().pd(w.day))}}),'#c98aff',function(v){return nf(v,1)})+'</div>';
   }
-  h+='<button class="btn alt" type="button" data-nu="weight" style="margin-top:12px">'+ic('scale',18)+' '+esc(t('w_add'))+'</button></div>';
+  h+='<button class="btn alt" type="button" data-nu="weight" style="margin-top:12px">'+ic('scale',18)+' '+esc(t('w_add'))+'</button>'
+   +'<div class="gdiv"></div><div class="lbl">'+esc(t('bf_title'))+'</div>'+(lastBF()!=null?'<div class="big" style="font-size:30px">'+nf(lastBF(),1)+' <small>%</small> <span class="pill" style="vertical-align:middle">'+esc(t(bfCat(lastBF())))+'</span></div>':'<p class="small muted" style="margin:6px 0 0">'+esc(t('bf_none'))+'</p>')+'<button class="btn alt" type="button" data-nu="bodyfat" style="margin-top:10px">'+ic('plus',18)+' '+esc(t('bf_add'))+'</button>'+bfHelp(false)+'</div>';
   h+='<div class="sec" data-go="tools" data-tool-go="nu" style="--c:#ffb43a"><div class="ic-b">'+ic('food',22)+'</div><div><h3>'+esc(t('nu_calc'))+'</h3><p>'+esc(t('tl_nu_d'))+'</p></div><span class="chev">'+ic('right',18)+'</span></div>';
   return h;
 }
@@ -88,11 +120,12 @@ function shrink(file){
   });
 }
 function openAdd(kind){
-  if(kind==='add')kind='meal';
+  var auto=kind==='photo';if(kind==='add'||auto)kind='meal';
   if(sheet)return;sheet=T().openSheet(false,'nus');
-  var d=day||today(),h='<div class="grab"></div><div class="sh-head"><h2>'+esc(t({weight:'w_add',sleep:'sl_add',water:'wa_other'}[kind]||'nu_add'))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>',extra={};
+  var d=day||today(),h='<div class="grab"></div><div class="sh-head"><h2>'+esc(t({weight:'w_add',sleep:'sl_add',water:'wa_other',bodyfat:'bf_add'}[kind]||'nu_add'))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>',extra={};
   if(kind==='weight')h+='<div class="field"><label for="nv">'+esc(t('poids'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.1" value="'+esc((A.user()||{}).poids||'')+'"></div>';
   else if(kind==='sleep')h+='<div class="field"><label for="nv">'+esc(t('sl_hours'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.25" min="0" max="16" placeholder="7,5"></div>';
+  else if(kind==='bodyfat')h+='<div class="field"><label for="nv">'+esc(t('bf_pct'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.1" min="3" max="60" placeholder="18"></div>'+bfHelp(true);
   else if(kind==='water')h+='<div class="field"><label for="nv">'+esc(t('wa_ml'))+'</label><input id="nv" type="number" inputmode="numeric" step="50" min="50" max="5000" placeholder="330"></div>';
   if(kind!=='meal')h+='<div class="field"><label for="nd">'+esc(t('w_date'))+'</label><input id="nd" type="date" max="'+today()+'" value="'+d+'"></div>';
   else h+='<div class="row2" style="margin-bottom:10px"><label class="btn alt sm" style="cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;width:100%">'+ic('plus',16)+' '+esc(t('sc_photo'))+'<input id="nph" type="file" accept="image/*" hidden></label><button type="button" class="btn alt sm" id="ndbtn" style="width:100%">'+esc(t('sc_describe'))+'</button></div>'
@@ -108,25 +141,40 @@ function openAdd(kind){
     $('nmi').textContent=Object.keys(extra).length?microsLine(extra):'';status(t('sc_done'));
   }
   function wrap(p){status(t('sc_wait'));var b=$('nsave');b.disabled=true;p.then(apply).catch(function(x){status((x instanceof TypeError)?t('net_err'):x.message,true)}).then(function(){b.disabled=false})}
-  var ph=$('nph');if(ph)ph.onchange=function(){var f=ph.files&&ph.files[0];if(!f)return;status(t('sc_wait'));shrink(f).then(function(r){wrap(scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob}))}).catch(function(){status(t('sc_badimg'),true)})};
+  var ph=$('nph');if(ph&&auto)ph.click();
+  if(ph)ph.onchange=function(){var f=ph.files&&ph.files[0];if(!f)return;status(t('sc_wait'));shrink(f).then(function(r){wrap(scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob}))}).catch(function(){status(t('sc_badimg'),true)})};
   var db=$('ndbtn');if(db)db.onclick=function(){$('ndesc').hidden=!$('ndesc').hidden;if(!$('ndesc').hidden)$('ndt').focus()};
   var dg=$('ndgo');if(dg)dg.onclick=function(){var v=$('ndt').value.trim();if(v.length<3)return status(t('sc_desc_l'),true);wrap(scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({text:v})}))};
   sheet.sh.onclick=function(e){
     if(e.target.closest('[data-x]'))return closeSheet();
     var q=e.target.closest('[data-q]');if(q){$('nl').value=q.textContent;[].forEach.call(q.parentNode.children,function(c){c.classList.toggle('on',c===q)});return}
+    if(e.target.closest('#bfgo')){var nv=navy();if(nv==null)return $('nerr').textContent=t('bf_calc_err');$('nv').value=nv;$('nerr').textContent='';return}
     if(!e.target.closest('#nsave'))return;
     var er=$('nerr'),b=$('nsave'),body;er.textContent='';
     if(kind==='meal'){var g=function(i){return parseFloat(String($(i).value).replace(',','.'))||0},k=g('nk'),p=g('np'),c=g('nc'),f=g('nf');if(!(k>0||p>0||c>0||f>0))return er.textContent=t('nu_err');body={kind:'meal',label:$('nl').value,kcal:k,p:p,c:c,f:f,extra:extra,day:d}}
     else{var v=parseFloat(String($('nv').value).replace(',','.'));
       if(kind==='weight'){if(!(v>=25&&v<=300))return er.textContent=t('w_err')}
       else if(kind==='sleep'){if(!(v>0&&v<=16))return er.textContent=t('sl_err')}
+      else if(kind==='bodyfat'){if(!(v>=3&&v<=60))return er.textContent=t('bf_err')}
       else if(!(v>=50&&v<=5000))return er.textContent=t('wa_err');
       body={kind:kind,value:v,day:$('nd').value||d}}
     b.disabled=true;
     A.api('app/nutri-add',body).then(function(r){closeSheet();if(kind==='weight'&&r.poids){var u=A.user();if(u)u.poids=r.poids}A.toast(t(kind==='weight'?'w_saved':'saved'));return load()}).then(A.refresh).catch(function(x){b.disabled=false;er.textContent=(x instanceof TypeError)?t('net_err'):x.message});
   };
 }
+function bfHelp(calc){
+  var u=A.user()||{},f=u.sexe==='f',h='<details class="card" style="padding:12px 16px;margin-top:10px"'+(calc?'':'')+'><summary style="cursor:pointer;font-weight:700">'+esc(t('bf_where'))+'</summary><div style="margin-top:10px"><p class="small" style="margin:0 0 8px">'+esc(t('bf_where1'))+'</p><p class="small" style="margin:0 0 8px">'+esc(t('bf_where2'))+'</p><p class="small muted" style="margin:0 0 8px">'+esc(t('bf_where3'))+'</p>';
+  if(calc)h+='<div class="lbl" style="margin:12px 0 6px">'+esc(t('bf_navy'))+'</div><div class="row3"><input id="bfw" type="number" inputmode="decimal" placeholder="'+esc(t('bf_waist'))+'"><input id="bfn" type="number" inputmode="decimal" placeholder="'+esc(t('bf_neck'))+'">'+(f?'<input id="bfh" type="number" inputmode="decimal" placeholder="'+esc(t('bf_hip'))+'">':'<span></span>')+'</div><button type="button" class="btn alt sm" id="bfgo" style="margin-top:8px">'+esc(t('bf_calc'))+'</button>';
+  return h+'</div></details>';
+}
+function navy(){
+  var u=A.user()||{},h=+u.taille||175,w=parseFloat($('bfw').value),n=parseFloat($('bfn').value),hp=$('bfh')?parseFloat($('bfh').value):0,f=u.sexe==='f';
+  if(!(w>0&&n>0&&(!f||hp>0))||(f?w+hp-n:w-n)<=0)return null;
+  var v=f?495/(1.29579-0.35004*Math.log10(w+hp-n)+0.22100*Math.log10(h))-450:495/(1.0324-0.19077*Math.log10(w-n)+0.15456*Math.log10(h))-450;
+  return v>=3&&v<=60?Math.round(v*10)/10:null;
+}
 function bind(root){
+  var tws=root.querySelector('#twsel');if(tws)tws.onchange=function(){A.api('app/prefs',{prefs:{tw:tws.value===''?null:+tws.value}}).then(function(d){var u=A.user();if(u)u.prefs=d.prefs;A.refresh()}).catch(function(){A.toast(t('net_err'))})};
   [].forEach.call(root.querySelectorAll('[data-nd]'),function(b){b.onclick=function(){var n=T().addDays(T().pd(day||today()),+b.dataset.nd),y=T().ymd(n);if(y<=today()){day=y;A.refresh()}}});
   [].forEach.call(root.querySelectorAll('[data-nu]'),function(b){b.onclick=function(){openAdd(b.dataset.nu)}});
   [].forEach.call(root.querySelectorAll('[data-wa]'),function(b){b.onclick=function(){
@@ -137,5 +185,5 @@ function bind(root){
   }});
   [].forEach.call(root.querySelectorAll('[data-nd-del]'),function(b){b.onclick=function(){A.api('app/nutri-del',{id:+b.dataset.ndDel}).then(load).then(A.refresh).catch(function(){A.toast(t('net_err'))})}});
 }
-window.HC_NUTRI={view:view,home:homeCard,bind:bind,load:load,ready:ready,reset:reset,data:function(){return E},openAdd:openAdd,weights:weights,water:waterTotal,waterTarget:waterTarget};
+window.HC_NUTRI={view:view,home:homeCard,bind:bind,load:load,ready:ready,reset:reset,data:function(){return E},openAdd:openAdd,target:target,bfList:bfList,lastBF:lastBF,bfCat:bfCat,bfHelp:bfHelp,weights:weights,water:waterTotal,waterTarget:waterTarget};
 })();

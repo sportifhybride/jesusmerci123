@@ -977,39 +977,56 @@ window.HC_NEWSLETTER_URL = 'https://whatsapp.com/channel/0029VbDwRxTCBtxDxqQPFq1
   }, true);
 })();
 
-/* HC_QUIZ : "Quel programme pour moi ?" (page d'accueil) */
+/* HC_QUIZ : "Quel programme pour moi ?" (page d'accueil) - objectifs multiples */
 (function(){
   var box = document.getElementById('quiz'); if(!box) return;
-  var q = box.querySelector('.quizbox'), st = {}, hist = [];
-  var back = box.querySelector('.qback');
+  var q = box.querySelector('.quizbox'), st = {}, hist = [], objs = [];
+  var back = box.querySelector('.qback'), next = box.querySelector('.qnext');
   function aff(sel){
-    box.querySelectorAll('.qstep,.qres').forEach(function(e){ e.hidden = !e.matches(sel); });
+    box.querySelectorAll('.qstep,.qres').forEach(function(e){ e.hidden = true; });
+    box.querySelectorAll(sel).forEach(function(e){ e.hidden = false; });
     var intro = box.querySelector('.qintro'); if(intro) intro.hidden = !/data-step/.test(sel);
-    back.hidden = !hist.length || /qres|data-res/.test(sel);
+    back.hidden = !hist.length || /data-res/.test(sel);
   }
-  function cle(){
-    var o = st.obj;
+  function cle(o){
     if(o === 'force') return 'sbd';
-    if(o === 'detente') return 'detente-' + (st.lieu === 'salle' ? 'salle' : 'ext');
-    if(o === 'perf') return 'perf-' + (st.lieu === 'salle' ? 'salle' : 'ext');
+    if(o === 'athle') return 'perf-' + (st.lieu === 'maison' ? 'ext' : 'salle');
     if(o === 'muscu') return st.lieu === 'maison' ? 'homebody' : ({a:'full', b:'double', c:'gymbro'}[st.seances] || 'full');
     return o;
   }
+  function has(o){ return objs.indexOf(o) > -1; }
   function suite(){
-    var o = st.obj;
-    if(!o) return aff('[data-step="1"]');
-    if(['detente','perf','muscu'].indexOf(o) > -1 && !st.lieu) return aff('[data-step="2"]');
-    if(o === 'muscu' && st.lieu === 'salle' && !st.seances) return aff('[data-step="3"]');
-    if(o === 'force' && !st.niveau) return aff('[data-step="5"]');
-    if(['nutrition','course'].indexOf(o) === -1 && !st.suivi) return aff('[data-step="4"]');
+    if(!objs.length || hist.indexOf('obj') === -1) { next.disabled = !objs.length; return aff('[data-step="1"]'); }
+    if((has('athle') || has('muscu')) && !st.lieu) return aff('[data-step="2"]');
+    if(has('muscu') && st.lieu !== 'maison' && !st.seances) return aff('[data-step="3"]');
+    if(has('force') && !st.niveau) return aff('[data-step="5"]');
+    if((has('force') || has('athle') || has('muscu')) && !st.suivi) return aff('[data-step="4"]');
     q.dataset.suivi = st.suivi || ''; q.dataset.niveau = st.niveau || '';
-    aff('[data-res="' + cle() + '"]');
+    var keys = objs.map(cle);
+    box.querySelectorAll('.qres').forEach(function(e){
+      var i = keys.indexOf(e.dataset.res);
+      e.style.order = i; e.classList.toggle('qlast', i === keys.length - 1); e.classList.toggle('qsec', i > 0);
+      var m = e.querySelector('.qmain'), c = e.querySelector('.qcomp');
+      if(m) m.hidden = i > 0; if(c) c.hidden = i < 1;
+    });
+    aff(keys.map(function(k){ return '[data-res="' + k + '"]'; }).join(','));
   }
   box.addEventListener('click', function(e){
     var b = e.target.closest('button'); if(!b) return;
-    if(b.dataset.k){ st[b.dataset.k] = b.dataset.v; hist.push(b.dataset.k); suite(); }
-    else if(b.classList.contains('qreset')){ st = {}; hist = []; suite(); }
-    else if(b.classList.contains('qback')){ var k = hist.pop(); if(k) delete st[k]; suite(); }
+    if(b.dataset.k === 'obj'){
+      var v = b.dataset.v, i = objs.indexOf(v);
+      if(i > -1) objs.splice(i, 1); else objs.push(v);
+      b.setAttribute('aria-pressed', i > -1 ? 'false' : 'true'); b.classList.toggle('on', i === -1);
+      next.disabled = !objs.length;
+    }
+    else if(b.dataset.k){ st[b.dataset.k] = b.dataset.v; hist.push(b.dataset.k); suite(); }
+    else if(b.classList.contains('qnext')){ if(objs.length){ hist.push('obj'); suite(); } }
+    else if(b.classList.contains('qreset')){
+      st = {}; hist = []; objs = [];
+      box.querySelectorAll('[data-k="obj"]').forEach(function(x){ x.setAttribute('aria-pressed', 'false'); x.classList.remove('on'); });
+      suite();
+    }
+    else if(b.classList.contains('qback')){ var k = hist.pop(); if(k && k !== 'obj') delete st[k]; suite(); }
   });
   suite();
 })();

@@ -594,6 +594,10 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS app_nutrition (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, label TEXT, kcal REAL, p REAL, c REAL, f REAL, value REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_nutrition_user ON app_nutrition(user_id, day)",
   "CREATE TABLE IF NOT EXISTS app_reminders (user_id INTEGER PRIMARY KEY, tz TEXT, times TEXT NOT NULL DEFAULT '[]', sub TEXT, enabled INTEGER NOT NULL DEFAULT 1, last_sent TEXT)",
+  "CREATE TABLE IF NOT EXISTS app_cycle (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, start_day TEXT NOT NULL, end_day TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_app_cycle_user ON app_cycle(user_id, start_day)",
+  "CREATE TABLE IF NOT EXISTS app_programs (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL, src TEXT NOT NULL DEFAULT 'scan', created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_app_programs_user ON app_programs(user_id)",
   "CREATE TABLE IF NOT EXISTS app_strava (user_id INTEGER PRIMARY KEY, athlete_id INTEGER, access_enc TEXT NOT NULL, refresh_enc TEXT NOT NULL, expires_at INTEGER NOT NULL DEFAULT 0, last_sync INTEGER)",
   "CREATE TABLE IF NOT EXISTS app_workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, title TEXT, duration_min INTEGER, srpe REAL, data TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_workouts_user ON app_workouts(user_id, day)",
@@ -622,6 +626,7 @@ async function ensureSchema(env) {
     await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
     try { await env.DB.prepare('ALTER TABLE reviews ADD COLUMN sport TEXT').run(); } catch (e) { /* colonne deja presente */ }
     try { await env.DB.prepare('ALTER TABLE app_nutrition ADD COLUMN extra TEXT').run(); } catch (e) { /* colonne deja presente */ }
+    try { await env.DB.prepare('ALTER TABLE app_users ADD COLUMN prefs TEXT').run(); } catch (e) { /* colonne deja presente */ }
     try { await env.DB.prepare('ALTER TABLE app_users ADD COLUMN share INTEGER NOT NULL DEFAULT 1').run(); } catch (e) { /* colonne deja presente */ }
     const seed = await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('seed_ledger_v68', '1')").run();
     if (seed.meta && seed.meta.changes === 1) await env.DB.prepare('INSERT INTO ledger (label, amount_eur, day) VALUES (?, ?, ?)').bind('Site Pro + vendu avant la mise en ligne de l’administration', 140, '2026-11-21').run();
@@ -650,11 +655,11 @@ async function appUser(request, env) {
   const raw = getCookie(request, APP_COOKIE);
   if (!raw || !/^[0-9a-f]{64}$/.test(raw)) return null;
   return await env.DB.prepare(
-    `SELECT u.id, u.prenom, u.age, u.sexe, u.poids, u.taille, u.objectif, u.niveau, u.lang, u.parent_ok, u.share FROM app_sessions s JOIN app_users u ON u.id = s.user_id
+    `SELECT u.id, u.prenom, u.age, u.sexe, u.poids, u.taille, u.objectif, u.niveau, u.lang, u.parent_ok, u.share, u.prefs FROM app_sessions s JOIN app_users u ON u.id = s.user_id
      JOIN app_codes c ON c.user_id = u.id AND c.revoked = 0
      WHERE s.token_hash = ? AND s.expires_at > datetime('now')`).bind(await sha256hex(raw)).first();
 }
-const publicApp = (u) => ({ prenom: u.prenom || '', age: u.age || null, sexe: u.sexe || '', poids: u.poids || null, taille: u.taille || null, objectif: u.objectif || '', niveau: u.niveau || '', lang: u.lang || '', parent_ok: !!u.parent_ok, share: u.share !== 0, complete: !!(u.prenom && u.age && u.poids && u.taille) });
+const publicApp = (u) => ({ prenom: u.prenom || '', age: u.age || null, sexe: u.sexe || '', poids: u.poids || null, taille: u.taille || null, objectif: u.objectif || '', niveau: u.niveau || '', lang: u.lang || '', parent_ok: !!u.parent_ok, share: u.share !== 0, prefs: parsePrefs(u.prefs), complete: !!(u.prenom && u.age && u.poids && u.taille) });
 async function appLogin(request, env) {
   const b = await readBody(request);
   const ip = request.headers.get('cf-connecting-ip') || 'ip';
@@ -693,7 +698,7 @@ async function appNutriAdd(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const b = await readBody(request);
-  const kind = ['meal', 'weight', 'water', 'sleep'].includes(b.kind) ? b.kind : '';
+  const kind = ['meal', 'weight', 'water', 'sleep', 'bodyfat'].includes(b.kind) ? b.kind : '';
   if (!kind) throw new HttpError(400, 'Type invalide.');
   const today = new Date().toISOString().slice(0, 10);
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : today;
@@ -713,6 +718,13 @@ async function appNutriAdd(request, env) {
     const ml = Math.round(Number(String(b.value).replace(',', '.')));
     if (!(ml >= 50 && ml <= 5000)) throw new HttpError(400, 'Quantite invalide.');
     const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, value) VALUES (?, ?, ?, ?)').bind(u.id, 'water', day, ml).run();
+    return json({ ok: true, id: r.meta.last_row_id });
+  }
+  if (kind === 'bodyfat') {
+    const v = Math.round(Number(String(b.value).replace(',', '.')) * 10) / 10;
+    if (!(v >= 3 && v <= 60)) throw new HttpError(400, 'Masse grasse invalide (3 a 60 %).');
+    await env.DB.prepare("DELETE FROM app_nutrition WHERE user_id = ? AND kind = 'bodyfat' AND day = ?").bind(u.id, day).run();
+    const r = await env.DB.prepare('INSERT INTO app_nutrition (user_id, kind, day, value) VALUES (?, ?, ?, ?)').bind(u.id, 'bodyfat', day, v).run();
     return json({ ok: true, id: r.meta.last_row_id });
   }
   if (kind === 'sleep') {
@@ -904,6 +916,133 @@ export async function runReminders(env, now = new Date()) {
   }
   return { sent };
 }
+
+/* ---------- preferences, cycle, programmes, records automatiques ---------- */
+const HOME_BLOCKS = ['today', 'stats', 'recent', 'nutrition', 'tools', 'records', 'cycle', 'program'];
+function parsePrefs(raw) { try { const o = JSON.parse(raw || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+async function appPrefs(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request), cur = parsePrefs(u.prefs), inp = b.prefs && typeof b.prefs === 'object' ? b.prefs : {};
+  if (Array.isArray(inp.home)) cur.home = inp.home.filter((x) => HOME_BLOCKS.includes(x)).filter((x, i, a) => a.indexOf(x) === i);
+  if (Array.isArray(inp.recDist)) cur.recDist = inp.recDist.map(Number).filter((x) => x >= 50 && x <= 50000).slice(0, 20);
+  if (typeof inp.recGroup === 'string') cur.recGroup = ['sprint', 'demi', 'fond', 'custom'].includes(inp.recGroup) ? inp.recGroup : 'custom';
+  if (inp.guide !== undefined) cur.guide = inp.guide ? 1 : 0;
+  if (inp.tw !== undefined) { const v = Number(inp.tw); if (inp.tw === null || inp.tw === '') delete cur.tw; else if (v >= 30 && v <= 300) cur.tw = Math.round(v * 10) / 10; }
+  if (inp.cycle !== undefined) cur.cycle = inp.cycle ? 1 : 0;
+  const out = JSON.stringify(cur);
+  if (out.length > 2000) throw new HttpError(400, 'Preferences trop longues.');
+  await env.DB.prepare('UPDATE app_users SET prefs = ? WHERE id = ?').bind(out, u.id).run();
+  return json({ ok: true, prefs: cur });
+}
+/* suivi du cycle : donnees privees, jamais lues par l'administration */
+async function appCycleGet(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const { results } = await env.DB.prepare('SELECT id, start_day, end_day FROM app_cycle WHERE user_id = ? ORDER BY start_day DESC LIMIT 60').bind(u.id).all();
+  return json({ cycles: results });
+}
+async function appCycleAdd(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request), ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
+  if (!ok(b.start)) throw new HttpError(400, 'Date invalide.');
+  const lim = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  if (b.start > lim) throw new HttpError(400, 'Date invalide.');
+  const end = b.end && ok(b.end) && b.end >= b.start && b.end <= lim ? b.end : null;
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_cycle WHERE user_id = ?').bind(u.id).first();
+  if ((n?.n || 0) >= 120) throw new HttpError(400, 'Limite atteinte.');
+  const ex = parseInt(b.id, 10) || 0;
+  if (ex) { await env.DB.prepare('UPDATE app_cycle SET start_day = ?, end_day = ? WHERE id = ? AND user_id = ?').bind(b.start, end, ex, u.id).run(); return json({ ok: true, id: ex }); }
+  const r = await env.DB.prepare('INSERT INTO app_cycle (user_id, start_day, end_day) VALUES (?, ?, ?)').bind(u.id, b.start, end).run();
+  return json({ ok: true, id: r.meta.last_row_id });
+}
+async function appCycleDel(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  if (b.all === true) await env.DB.prepare('DELETE FROM app_cycle WHERE user_id = ?').bind(u.id).run();
+  else await env.DB.prepare('DELETE FROM app_cycle WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
+  return json({ ok: true });
+}
+/* programmes personnels (scan d'un programme existant) */
+function cleanProgram(j) {
+  const name = clean(j && j.name, 60) || 'Mon programme';
+  const days = (Array.isArray(j && j.days) ? j.days : []).slice(0, 8).map((d, i) => ({
+    name: clean(d && d.name, 50) || 'Seance ' + (i + 1),
+    exercises: (Array.isArray(d && d.exercises) ? d.exercises : []).slice(0, 20).map((e) => ({
+      name: clean(e && e.name, 60), sets: Math.max(1, Math.min(20, parseInt(e && e.sets, 10) || 3)), reps: clean(e && e.reps, 20) || '10', rest: clean(e && e.rest, 20), note: clean(e && e.note, 120),
+    })).filter((e) => e.name),
+  })).filter((d) => d.exercises.length);
+  return { name, days };
+}
+async function appPrograms(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const { results } = await env.DB.prepare('SELECT id, name, data, src FROM app_programs WHERE user_id = ? ORDER BY id DESC LIMIT 20').bind(u.id).all();
+  return json({ programs: results.map((r) => ({ id: r.id, name: r.name, src: r.src, days: (parsePrefs(r.data).days) || [] })) });
+}
+async function appProgramSave(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request), pr = cleanProgram(b);
+  if (!pr.days.length) throw new HttpError(400, 'Programme vide.');
+  const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_programs WHERE user_id = ?').bind(u.id).first();
+  if ((n?.n || 0) >= 20) throw new HttpError(400, 'Limite de 20 programmes atteinte.');
+  const r = await env.DB.prepare('INSERT INTO app_programs (user_id, name, data, src) VALUES (?, ?, ?, ?)').bind(u.id, pr.name, JSON.stringify({ days: pr.days }), 'scan').run();
+  return json({ ok: true, id: r.meta.last_row_id });
+}
+async function appProgramDel(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  await env.DB.prepare('DELETE FROM app_programs WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
+  return json({ ok: true });
+}
+async function appProgramScan(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  if (!env.AI) throw new HttpError(503, "Le scan par intelligence artificielle n'est pas encore active.");
+  const ct = request.headers.get('content-type') || '';
+  if (!/^image\/(jpeg|png|webp)$/.test(ct)) throw new HttpError(415, 'Envoie une photo ou une capture d’ecran du programme.');
+  const buf = new Uint8Array(await request.arrayBuffer());
+  if (buf.length < 500 || buf.length > 2_500_000) throw new HttpError(400, 'Image trop lourde ou invalide.');
+  let bin = ''; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
+  const image = 'data:' + ct + ';base64,' + btoa(bin);
+  const day = new Date().toISOString().slice(0, 10), qk = 'pscan:' + u.id + ':' + day;
+  const q = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(qk).first();
+  if ((parseInt(q && q.value, 10) || 0) >= 10) throw new HttpError(429, 'Limite de 10 analyses par jour atteinte.');
+  await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1').bind(qk, '1').run();
+  const ask = 'This image is a workout program (training plan). Extract it. Reply with ONLY one JSON object, no other text: {"name":"program name or Mon programme","days":[{"name":"session name, e.g. Jour 1 - Haut du corps","exercises":[{"name":"exercise name","sets":3,"reps":"8-10","rest":"90 s","note":""}]}]} . Keep the exercise names as written. If the image is not a workout program, reply {"error":"no_program"}.';
+  let out = '';
+  for (const [model, input] of [
+    ['@cf/google/gemma-3-12b-it', { messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: image } }] }], max_tokens: 1800 }],
+    ['@cf/meta/llama-3.2-11b-vision-instruct', { messages: [{ role: 'user', content: ask }], image, max_tokens: 1800 }]]) {
+    try { out = aiText(await env.AI.run(model, input)); if (jsonFromText(out)) break; } catch (e) { console.error('pscan', model, e && e.message); }
+  }
+  const j = jsonFromText(out);
+  if (!j) throw new HttpError(502, "L'analyse n'a pas abouti. Reessaie avec une photo plus nette.");
+  if (j.error) throw new HttpError(422, 'Aucun programme detecte sur cette image.');
+  const pr = cleanProgram(j);
+  if (!pr.days.length) throw new HttpError(422, 'Aucun programme detecte sur cette image.');
+  return json({ ok: true, program: pr });
+}
+/* records automatiques depuis les meilleurs efforts Strava */
+const BEST_EFFORT_M = { '400m': 400, '5k': 5000, '10k': 10000, 'Half-Marathon': 21097.5, 'Marathon': 42195 };
+async function stravaBestEfforts(env, userId, tok, actId, day) {
+  try {
+    const r = await fetch('https://www.strava.com/api/v3/activities/' + actId, { headers: { authorization: 'Bearer ' + tok } });
+    if (!r.ok) return;
+    const d = await r.json();
+    for (const e of (Array.isArray(d.best_efforts) ? d.best_efforts : [])) {
+      const dist = BEST_EFFORT_M[e.name], t = Math.round(Number(e.elapsed_time));
+      if (!dist || !(t >= 10 && t <= 864000)) continue;
+      const cur = await env.DB.prepare("SELECT id, v2 FROM app_records WHERE user_id = ? AND kind = 'run' AND label = 'strava' AND v1 = ?").bind(userId, dist).first();
+      if (!cur) await env.DB.prepare("INSERT INTO app_records (user_id, kind, label, v1, v2, day) VALUES (?, 'run', 'strava', ?, ?, ?)").bind(userId, dist, t, day).run();
+      else if (t < cur.v2) await env.DB.prepare('UPDATE app_records SET v2 = ?, day = ? WHERE id = ?').bind(t, day, cur.id).run();
+    }
+  } catch (e) { console.error('best_efforts', e && e.message); }
+}
 /* ---------- Strava (connexion optionnelle) ---------- */
 const STRAVA_ID = '302276';
 const stravaReady = (env) => !!env.STRAVA_CLIENT_SECRET;
@@ -980,7 +1119,7 @@ async function stravaSync(request, env) {
   if (r.status === 429) throw new HttpError(429, 'Strava limite les demandes. Reessaie dans quelques minutes.');
   if (!r.ok) throw new HttpError(502, 'Strava ne repond pas. Reessaie plus tard.');
   const acts = await r.json();
-  let added = 0;
+  let added = 0, details = 0;
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_workouts WHERE user_id = ?').bind(u.id).first();
   let count = n?.n || 0;
   for (const a of (Array.isArray(acts) ? acts : [])) {
@@ -996,6 +1135,7 @@ async function stravaSync(request, env) {
     await env.DB.prepare('INSERT INTO app_workouts (user_id, kind, day, title, duration_min, srpe, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(u.id, 'run', day, clean(a.name, 60) || null, Math.max(1, Math.round(time / 60)), 5, JSON.stringify(data)).run();
     added++; count++;
+    if (details < 12) { details++; await stravaBestEfforts(env, u.id, tok, Number(a.id), day); }
   }
   await env.DB.prepare('UPDATE app_strava SET last_sync = ? WHERE user_id = ?').bind(Math.floor(Date.now() / 1000), u.id).run();
   return json({ ok: true, added });
@@ -1048,7 +1188,7 @@ async function appRecordAdd(request, env) {
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day)) ? b.day : new Date().toISOString().slice(0, 10);
   if (!kind || !label) throw new HttpError(400, 'Donnees invalides.');
   if (kind === 'lift' && !(v1 > 0 && v1 <= 1000 && v2 >= 1 && v2 <= 30 && Number.isInteger(v2))) throw new HttpError(400, 'Charge ou repetitions invalides.');
-  if (kind === 'run' && !(v1 >= 100 && v1 <= 250000 && v2 >= 10 && v2 <= 864000)) throw new HttpError(400, 'Distance ou temps invalides.');
+  if (kind === 'run' && !(v1 >= 50 && v1 <= 250000 && v2 >= 3 && v2 <= 864000)) throw new HttpError(400, 'Distance ou temps invalides.');
   const n = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_records WHERE user_id = ?').bind(u.id).first();
   if ((n?.n || 0) >= 300) throw new HttpError(400, 'Limite de 300 records atteinte.');
   const r = await env.DB.prepare('INSERT INTO app_records (user_id, kind, label, v1, v2, day) VALUES (?, ?, ?, ?, ?, ?)').bind(u.id, kind, label, v1, v2, day).run();
@@ -1147,6 +1287,8 @@ export async function onRequest(context) {
     { const fm = method === 'GET' && path.match(/^\/file\/(\d+)$/); if (fm) return await downloadFile(request, env, parseInt(fm[1], 10)); }
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
     if (method === 'GET' && path === '/app/nutrition') return await appNutri(request, env);
+    if (method === 'GET' && path === '/app/cycle') return await appCycleGet(request, env);
+    if (method === 'GET' && path === '/app/programs') return await appPrograms(request, env);
     if (method === 'GET' && path === '/app/reminders') return await appRemindersGet(request, env);
     if (method === 'GET' && path === '/app/strava/connect') return await stravaConnect(request, env);
     if (method === 'GET' && path === '/app/strava/callback') return await stravaCallback(request, env);
@@ -1157,6 +1299,12 @@ export async function onRequest(context) {
     if (method === 'POST') {
       if (path === '/admin/file-del') return await adminFileDel(request, env);
       if (path === '/app/login') return await appLogin(request, env);
+      if (path === '/app/prefs') return await appPrefs(request, env);
+      if (path === '/app/cycle-add') return await appCycleAdd(request, env);
+      if (path === '/app/cycle-del') return await appCycleDel(request, env);
+      if (path === '/app/program-scan') return await appProgramScan(request, env);
+      if (path === '/app/program-save') return await appProgramSave(request, env);
+      if (path === '/app/program-del') return await appProgramDel(request, env);
       if (path === '/app/share') return await appShare(request, env);
       if (path === '/admin/app-users') return await adminAppUsers(request, env);
       if (path === '/admin/app-user') return await adminAppUser(request, env);

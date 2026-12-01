@@ -117,3 +117,12 @@ input:focus,select:focus{outline:none;border-color:var(--sig);box-shadow:0 0 0 3
 textarea{width:100%;background:#0f1514;border:1px solid var(--line2);border-radius:14px;color:var(--bone);font:inherit;font-size:16px;padding:12px 14px;resize:vertical}
 input[type=time],input[type=date]{width:100%;background:#0f1514;border:1px solid var(--line2);border-radius:14px;color:var(--bone);font:inherit;font-size:16px;padding:0 14px;height:48px;color-scheme:dark}
 .nav button{font-size:9.5px;letter-spacing:-.1px}.nav-in{padding:6px 4px}
+.seg{overflow-x:auto;scrollbar-width:none}.seg::-webkit-scrollbar{display:none}.seg button{flex:1 0 auto;padding:0 14px;white-space:nowrap}
+.toolinfo{margin:0 0 14px}.toolinfo .lbl{margin-top:8px}.toolinfo p{margin:4px 0 0}
+.tour{position:fixed;inset:0;z-index:200;background:rgba(5,8,7,.96);display:grid;place-items:center;padding:24px}
+.tour-in{max-width:380px;width:100%;text-align:center;position:relative}.tour-in h2{font-size:30px;margin:18px 0 10px}.tour-in p{color:var(--mut);margin:0 0 20px}
+.tour-ic{width:88px;height:88px;border-radius:28px;margin:0 auto;display:grid;place-items:center;background:rgba(53,255,132,.1);border:1px solid rgba(53,255,132,.4);color:var(--sig)}
+.tour-skip{position:absolute;top:-64px;right:0;background:none;border:0;color:var(--mut);font:inherit;font-size:15px;padding:10px;cursor:pointer}
+.tour-dots{display:flex;gap:8px;justify-content:center;margin-bottom:20px}.tour-dots i{width:8px;height:8px;border-radius:50%;background:var(--line2)}.tour-dots i.on{background:var(--sig)}
+.gd{border:1px solid var(--line);border-radius:14px;margin:0 0 8px;background:#0f1514}.gd summary{display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;font-weight:600;list-style:none}.gd summary::-webkit-details-marker{display:none}.gd p{margin:0;padding:0 14px 14px;color:var(--mut);font-size:14px;line-height:1.5}
+.gd .ib{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;background:rgba(53,255,132,.1);color:var(--sig);flex:none}

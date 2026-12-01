@@ -39,7 +39,7 @@ function profileForm(u,first){
   var d=Object.assign({sexe:'',objectif:'',niveau:''},u||{},draft);
   return '<div class="field"><label for="f_prenom">'+esc(t('prenom'))+'</label><input id="f_prenom" type="text" maxlength="40" autocomplete="given-name" value="'+esc(d.prenom)+'"></div>'
   +'<div class="row2"><div class="field"><label for="f_age">'+esc(t('age'))+'</label><input id="f_age" type="number" inputmode="numeric" min="14" max="100" value="'+esc(d.age)+'"></div>'
-  +'<div class="field"><label>'+esc(t('sexe'))+'</label>'+chips('sexe',['h','f','x'],d.sexe,'')+'</div></div>'
+  +'<div class="field"><label>'+esc(t('sexe'))+'</label>'+chips('sexe',['h','f','x'],d.sexe,'sx_')+'</div></div>'
   +'<div class="row2"><div class="field"><label for="f_poids">'+esc(t('poids'))+'</label><input id="f_poids" type="number" inputmode="decimal" step="0.1" value="'+esc(d.poids)+'"></div>'
   +'<div class="field"><label for="f_taille">'+esc(t('taille'))+'</label><input id="f_taille" type="number" inputmode="decimal" step="1" value="'+esc(d.taille)+'"></div></div>'
   +'<div class="field"><label>'+esc(t('objectif'))+'</label>'+chips('objectif',['force','muscle','perte','course','forme'],d.objectif,'o_')+'</div>'
@@ -82,12 +82,15 @@ function shell(inner){
   return '<main class="screen">'+inner+'</main><nav class="nav"><div class="nav-in">'+TABS.map(function(x){return '<button type="button" data-tab="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'"'+(tab===x[0]?' aria-current="page"':'')+'>'+window.HC_UI.icon(x[1],22)+esc(t(x[2]))+'</button>'}).join('')+'</div></nav>';
 }
 function viewHome(){
-  var ini=(user.prenom||'?').trim().charAt(0).toUpperCase();
+  var ini=(user.prenom||'?').trim().charAt(0).toUpperCase(),H=window.HC_TRAIN,tb=H.homeBlocks(),G=window.HC_GUIDE;
+  var order=G?G.order():['today','stats','recent','nutrition','tools','records'];
+  var toolsB='<div class="sechead"><h2>'+esc(t('t_tools'))+'</h2></div><div class="sec" data-go="tools" style="--c:#ffb43a"><div class="ic-b">'+window.HC_UI.icon('tools',22)+'</div><div><h3>'+esc(t('s_tools'))+'</h3><p>'+esc(t('s_tools_d'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>';
+  var progB='<div class="sechead"><h2>'+esc(t('pg_title'))+'</h2></div><div class="sec" data-go="train" data-plan="1" style="--c:#42b8ff"><div class="ic-b">'+window.HC_UI.icon('prog',22)+'</div><div><h3>'+esc(t('pg_title'))+'</h3><p>'+esc(t('pg_intro'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>';
+  var B={today:tb.today||'',stats:tb.stats||'',recent:tb.recent||'',nutrition:window.HC_NUTRI?window.HC_NUTRI.home():'',tools:toolsB,records:window.HC_RECORDS?window.HC_RECORDS.home():'',cycle:window.HC_CYCLE?window.HC_CYCLE.home():'',program:progB};
   return '<div class="top">'+brand()+'<div class="avatar" data-go="me" style="cursor:pointer">'+esc(ini)+'</div></div>'
    +'<h1 style="margin-bottom:6px">'+esc(t('hello'))+' '+esc(user.prenom)+'</h1><p class="muted" style="margin-bottom:14px">'+esc(t('home_text'))+'</p>'
-   +window.HC_TRAIN.home()
-   +(window.HC_NUTRI?window.HC_NUTRI.home():'')
-   +'<div class="sechead"><h2>'+esc(t('t_tools'))+'</h2></div><div class="sec" data-go="tools" style="--c:#ffb43a"><div class="ic-b">'+window.HC_UI.icon('tools',22)+'</div><div><h3>'+esc(t('s_tools'))+'</h3><p>'+esc(t('s_tools_d'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>';
+   +order.map(function(k){return B[k]||''}).join('')
+   +'<button class="btn alt sm" type="button" data-m="home" style="margin:18px 0 0">'+esc(t('hm_btn'))+'</button>';
 }
 var BADGES=[['b_first',function(x){return x.sessions>=1}],['b_10',function(x){return x.sessions>=10}],['b_25',function(x){return x.sessions>=25}],['b_50',function(x){return x.sessions>=50}],['b_km50',function(x){return x.km>=50}],['b_km100',function(x){return x.km>=100}],['b_streak4',function(x){return x.streak>=4}],['b_pr',function(x){return x.prs>=1}],['b_vol10',function(x){return x.vol>=10000}],['b_long10',function(x){return x.longest>=10}]];
 function mrow(act,icon,c,title,sub){return '<div class="sec" data-m="'+act+'" style="--c:'+c+'"><div class="ic-b">'+window.HC_UI.icon(icon,22)+'</div><div><h3>'+esc(title)+'</h3><p>'+esc(sub)+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>'}
@@ -104,7 +107,7 @@ function viewMe(){
    +'<div class="menu"><div class="sechead"><h2>'+esc(t('pf_app'))+'</h2></div>'
    +mrow('edit','user','#35ff84',t('pf_edit'),t('pf_edit_d'))
    +mrow('conn','run','#fc4c02',t('pf_conn'),strava.connected?t('im_connected'):t('pf_conn_d'))
-   +mrow('share','heart','#ff5a66',t('pf_share'),user.share===false?t('pf_share_off'):t('pf_share_on'))+mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+'</div>'
+   +mrow('share','heart','#ff5a66',t('pf_share'),user.share===false?t('pf_share_off'):t('pf_share_on'))+mrow('remind','timer','#ffb43a',t('pf_remind'),t('pf_remind_d'))+mrow('plan','prog','#42b8ff',t('tl_plan'),t('tl_plan_d'))+mrow('home','home','#35ff84',t('hm_title'),t('hm_row_d'))+mrow('cycle','heart','#ff5a66',t('cy_title'),t('cy_row_d'))+mrow('guide','tools','#ffb43a',t('gd_title'),t('gd_row_d'))+'</div>'
    +'<div class="sechead"><h2>'+esc(t('lang'))+'</h2></div>'+langBar().replace('class="langs"','class="langs" style="justify-content:flex-start;margin-top:0"')+inst
    +'<div class="sechead"><h2>'+esc(t('pf_help'))+'</h2></div><div class="chips"><a class="chip" href="'+WA+'" target="_blank" rel="noopener">'+esc(t('wa'))+'</a><a class="chip" href="'+IG+'" target="_blank" rel="noopener">'+esc(t('insta'))+'</a></div>'
    +'<button class="btn alt" id="out" type="button" style="margin-top:26px">'+esc(t('logout'))+'</button><p class="muted small" style="margin-top:16px">'+esc(t('legal'))+'</p>';
@@ -128,12 +131,18 @@ function app(){
   }
   [].forEach.call(root.querySelectorAll('[data-go]'),function(b){b.onclick=function(){tab=b.dataset.go;tool=b.dataset.toolGo||null;window.scrollTo(0,0);app()}});
   if(tab==='home'||tab==='train')window.HC_TRAIN.bind(root);
+  if(tab==='home'){
+    var hm=root.querySelector('[data-m="home"]');if(hm)hm.onclick=function(){window.HC_GUIDE.openHome()};
+    if(window.HC_CYCLE)window.HC_CYCLE.bind(root);if(window.HC_RECORDS&&window.HC_RECORDS.bindHome)window.HC_RECORDS.bindHome(root);
+    var pl=root.querySelector('[data-plan]');if(pl)pl.onclick=function(){tab='train';tool=null;window.HC_TRAIN.showPlan&&window.HC_TRAIN.showPlan();window.scrollTo(0,0);app()};
+  }
+  if(tab==='train'&&window.HC_PROG)window.HC_PROG.bind(root);
   if(tab==='nutri')window.HC_NUTRI.bind(root);
   if(tab==='evo')window.HC_EVO.bind(root);
   if(tab==='me'){
-    [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='remind')window.HC_REMIND.open();else if(m==='share'){var nv=user.share===false;api('app/share',{share:nv}).then(function(){user.share=nv;toast(t(nv?'pf_share_on':'pf_share_off'));app()}).catch(function(){toast(t('net_err'))})}else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}}});
+    [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='remind')window.HC_REMIND.open();else if(m==='share'){var nv=user.share===false;api('app/share',{share:nv}).then(function(){user.share=nv;toast(t(nv?'pf_share_on':'pf_share_off'));app()}).catch(function(){toast(t('net_err'))})}else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}else if(m==='home')window.HC_GUIDE.openHome();else if(m==='cycle')window.HC_CYCLE.open();else if(m==='guide')window.HC_GUIDE.openGuide()}});
     [].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){setLang(b.dataset.lang);api('app/profile',Object.assign({},user,{lang:b.dataset.lang,parent_ok:user.parent_ok})).catch(function(){});app()}});
-    var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';window.HC_TRAIN.reset();window.HC_NUTRI.reset();start()})};
+    var o=document.getElementById('out');if(o)o.onclick=function(){api('app/logout',{}).catch(function(){}).then(function(){user=null;draft={};tab='home';window.HC_TRAIN.reset();window.HC_NUTRI.reset();['HC_RECORDS','HC_PROG','HC_CYCLE'].forEach(function(k){if(window[k]&&window[k].reset)window[k].reset()});start()})};
     var i=document.getElementById('inst');if(i)i.onclick=function(){deferred.prompt();deferred=null;i.hidden=true};
   }
   if(y&&tab!=='tools')window.scrollTo(0,y);
@@ -151,6 +160,9 @@ function start(){
   app();stravaBack();
   if(!window.HC_TRAIN.ready())window.HC_TRAIN.load().then(function(){if(user&&user.complete)app()});
   if(!window.HC_NUTRI.ready())window.HC_NUTRI.load().then(function(){if(user&&user.complete)app()});
+  [window.HC_RECORDS,window.HC_CYCLE].forEach(function(M){if(M&&M.ready&&!M.ready()&&M.load)M.load().then(function(){if(user&&user.complete&&tab==='home')app()})});
+  if(window.HC_PROG&&window.HC_PROG.load&&!window.HC_PROG.ready())window.HC_PROG.load();
+  if(window.HC_GUIDE)setTimeout(window.HC_GUIDE.maybeTour,700);
 }
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e});
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{scope:'/app/'}).catch(function(){})})}

@@ -7,7 +7,11 @@ function fmt(n,d){var s=(Math.round(n*Math.pow(10,d))/Math.pow(10,d)).toFixed(d)
 function field(id,label,type,val,extra){return '<div class="field"><label for="'+id+'">'+esc(label)+'</label><input id="'+id+'" type="'+type+'" '+(type==='number'?'inputmode="decimal" step="any" ':'')+'value="'+esc(val==null?'':val)+'" '+(extra||'')+'></div>'}
 function sel(id,label,opts,cur){return '<div class="field"><label for="'+id+'">'+esc(label)+'</label><select id="'+id+'">'+opts.map(function(o){return '<option value="'+esc(o[0])+'"'+(String(o[0])===String(cur)?' selected':'')+'>'+esc(o[1])+'</option>'}).join('')+'</select></div>'}
 function back(){return '<button type="button" class="chip backb" id="toolback">'+window.HC_UI.icon('left',16)+esc(t('back').replace('← ',''))+'</button>'}
-function head(k){return '<h1 style="font-size:32px">'+esc(t(k))+'</h1>'}
+function head(k){
+  var id=k.slice(3),w='tx_'+id+'_w',hh='tx_'+id+'_h',info='';
+  if(t(w)!==w)info='<div class="card toolinfo"><div class="lbl">'+esc(t('tx_for'))+'</div><p class="small" style="margin:4px 0 10px">'+esc(t(w))+'</p><div class="lbl">'+esc(t('tx_how'))+'</div><p class="small" style="margin:4px 0 0">'+esc(t(hh))+'</p></div>';
+  return '<h1 style="font-size:32px">'+esc(t(k))+'</h1>'+info;
+}
 function out(html){var o=$('out');o.innerHTML=html}
 function rows(list){return '<div class="card" style="padding:6px 14px">'+list.map(function(r){return '<div class="kv"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>'}).join('')+'</div>'}
 var RPES=[['','rpe_none'],['6',''],['6.5',''],['7',''],['7.5',''],['8',''],['8.5',''],['9',''],['9.5',''],['10','']];
@@ -27,12 +31,13 @@ var TOOLS=[
  {id:'hr',ic:'heart',c:'#42b8ff',t:'tl_hr',d:'tl_hr_d'},
  {id:'nu',ic:'food',c:'#ffb43a',t:'tl_nu',d:'tl_nu_d'},
  {id:'rec',ic:'trophy',c:'#35ff84',t:'tl_rec',d:'tl_rec_d'},
+ {id:'rrun',ic:'trophy',c:'#ffd84a',t:'tl_rrun',d:'tl_rrun_d'},
  {id:'imp',ic:'run',c:'#fc4c02',t:'tl_imp',d:'tl_imp_d'},
  {id:'plan',ic:'prog',c:'#42b8ff',t:'tl_plan',d:'tl_plan_d'}
 ];
 function menu(){
   return '<div class="top">'+A.brand()+'</div><h1>'+esc(t('tl_title'))+'</h1><p>'+esc(t('tl_sub'))+'</p>'
-   +TOOLS.map(function(x){return '<div class="sec" data-tool="'+x.id+'" style="--c:'+x.c+'"><div class="ic-b">'+window.HC_UI.icon(x.ic,22)+'</div><div><h3>'+esc(t(x.t))+'</h3><p>'+esc(t(x.d))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>'}).join('');
+   +TOOLS.map(function(x){return '<div class="sec" data-tool="'+x.id+'" style="--c:'+x.c+'"><div class="ic-b">'+window.HC_UI.icon(x.ic,22)+'</div><div><h3>'+esc(t(x.t))+'</h3><p>'+esc(t('tx_'+x.id+'_w')!=='tx_'+x.id+'_w'?t('tx_'+x.id+'_w'):t(x.d))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>'}).join('');
 }
 
 /* ---------- 1RM ---------- */
@@ -103,7 +108,7 @@ function hrTool(){
   bind:function(){
     $('calc').onclick=function(){
       $('err').textContent='';var age=num('age'),fm=num('fmax'),fr=num('frest');
-      var est=!isNaN(age)&&age>=10&&age<=100?M.fcMax(age):NaN,max=!isNaN(fm)?fm:est;
+      var est=!isNaN(age)&&age>=10&&age<=100?(A.user().sexe==='f'?206-0.88*age:M.fcMax(age)):NaN,max=!isNaN(fm)?fm:est;
       if(!(max>=120&&max<=230)||(!isNaN(fr)&&!(fr>=30&&fr<max-20))){$('err').textContent=t('err_num');out('');return}
       var z=M.hrZones(max,isNaN(fr)?0:fr),cols=['#6fa8ff','#35ff84','#ffd84a','#ff9a3c','#ff5a66'];
       out('<div class="card" style="text-align:center"><div class="muted small">'+esc(isNaN(fm)?t('hr_estmax'):'FC max')+'</div><div class="big">'+Math.round(max)+' <small>'+esc(t('hr_bpm'))+'</small></div></div>'
@@ -182,6 +187,6 @@ function planTool(){
     };
   }};
 }
-var MAP={rm:rmTool,ld:ldTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool};
-window.HC_TOOLS={menu:menu,open:function(id){return MAP[id]()}};
+var MAP={rm:rmTool,ld:ldTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool,rrun:function(){return window.HC_RECORDS.tool()}};
+window.HC_TOOLS={menu:menu,open:function(id){return MAP[id]()},head:head,back:back};
 })();

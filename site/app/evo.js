@@ -25,6 +25,13 @@ function weightBody(){
   if(ws.length>1)h+='<div class="chart">'+U.line(ws.map(function(w){return {x:T().pd(w.day).getTime(),y:w.value,l:lab(w.day)}}),'#c98aff',function(v){return nf(v,1)})+'</div>';
   return h+addBtn('weight','w_add')+'</div>'+recent('weight',function(v){return nf(v,1)+' kg'});
 }
+function compBody(){
+  var nf=T().nf,l=N().bfList();
+  if(!l.length)return empty('scale','bf_none')+addBtn('bodyfat','bf_add')+N().bfHelp(false);
+  var last=l[l.length-1],first=l[0],diff=last.value-first.value;
+  return '<div class="card"><div class="row2"><div><div class="lbl">'+esc(t('bf_title'))+'</div><div class="big" style="font-size:34px;color:#ff9a3c">'+nf(last.value,1)+' <small>%</small></div></div><div style="align-self:center"><span class="pill">'+esc(t(N().bfCat(last.value)))+'</span></div></div>'
+   +(l.length>1?'<div class="chart">'+U.line(l.map(function(w){return {x:T().pd(w.day).getTime(),y:w.value,l:lab(w.day)}}),'#ff9a3c',function(v){return nf(v,1)})+'</div><p class="small muted" style="margin:6px 0 0">'+esc(t('ev_change'))+' : '+(diff>0?'+':'')+nf(diff,1)+' %</p>':'')+addBtn('bodyfat','bf_add')+'</div>'+N().bfHelp(false)+recent('bodyfat',function(v){return nf(v,1)+' %'});
+}
 function sleepBody(){
   var nf=T().nf,days=lastDays(14),m={};kind('sleep').forEach(function(e){m[e.day]=e.value});
   var vals=days.map(function(d){return m[d]||0}),logged=vals.filter(function(v){return v>0});
@@ -42,11 +49,11 @@ function waterBody(){
    +'<div class="chart">'+U.bars(vals,sp(days),'#42b8ff',function(v){return nf(v,1)})+'</div><p class="small muted" style="margin:6px 0 0">'+esc(t('ev_target'))+' : '+nf(tg,2)+' L</p><button class="btn alt" type="button" data-ev="goto" style="margin-top:12px">'+esc(t('wa_title'))+'</button></div>';
 }
 function view(){
-  var tabs=[['weight','w_title'],['perf','ev_perf'],['sleep','sl_title'],['water','wa_title']];
+  var tabs=[['weight','w_title'],['comp','bf_title'],['perf','ev_perf'],['sleep','sl_title'],['water','wa_title']];
   var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_evo'))+'</h1><p class="muted" style="margin-bottom:12px">'+esc(t('ev_sub'))+'</p>'
    +'<div class="seg">'+tabs.map(function(x){return '<button type="button" data-es="'+x[0]+'" class="'+(seg===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
   if(!N().ready())return h+'<div class="card"><p class="muted" style="margin:0">…</p></div>';
-  return h+(seg==='weight'?weightBody():seg==='sleep'?sleepBody():seg==='water'?waterBody():window.HC_TRAIN.progress());
+  return h+(seg==='weight'?weightBody():seg==='comp'?compBody():seg==='sleep'?sleepBody():seg==='water'?waterBody():window.HC_TRAIN.progress());
 }
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-es]'),function(b){b.onclick=function(){seg=b.dataset.es;A.refresh()}});

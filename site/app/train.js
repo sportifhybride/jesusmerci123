@@ -124,6 +124,13 @@ function openStrength(){
   sh.sh.onclick=lgClick;sh.sh.oninput=lgInput;
   sh.bg.onclick=function(){};
 }
+function openStrengthWith(list){
+  if(sh)return;
+  S={exs:list.map(function(x){var e=newEx(x.name);while(e.sets.length<x.sets)e.sets.push({kg:'',reps:'',done:false});e.sets=e.sets.slice(0,Math.max(1,x.sets));return e}),rest:90,start:Date.now(),step:'log'};
+  sh=openSheet(true,'lg');sh.sh.classList.add('pad');lgRender();
+  sh.sh.onclick=lgClick;sh.sh.oninput=lgInput;
+  sh.bg.onclick=function(){};
+}
 function closeLg(force){
   var any=S&&S.exs.some(function(e){return e.sets.some(function(s){return s.done||s.reps})});
   if(!force&&any&&S.step==='log'){var b=sh.sh.querySelector('[data-a="close"]');if(b&&!b.dataset.armed){b.dataset.armed='1';b.style.borderColor=RED;b.style.color=RED;A.toast(t('discard_q'));return}}
@@ -330,9 +337,9 @@ function errCard(){return '<div class="empty"><p>'+esc(t('load_err'))+'</p><butt
 function loadingCard(){return '<div class="empty"><div class="ib">'+ic('bolt',24)+'</div></div>'}
 
 /* ---------- accueil ---------- */
-function home(){
-  if(!loaded)return loadingCard();
-  if(failed)return errCard();
+function homeBlocks(){
+  if(!loaded)return {today:loadingCard()};
+  if(failed)return {today:errCard()};
   var st=loadStatus(),td=midnight(new Date()),mon=monday(new Date()),ms=ymd(mon);
   var weekW=W.filter(function(w){return w.day>=ms}),sess=weekW.length;
   var wk=weekly(4,function(){return 1}),avg=Math.round(wk.reduce(function(a,b){return a+b},0)/4),goal=Math.min(7,Math.max(3,avg));
@@ -341,16 +348,20 @@ function home(){
   var h='<div class="hero"><div class="cockpit"><div class="rwrap">'+U.ring(Math.min(1,sess/goal),118,st.color,11)+'<div class="mid"><b>'+sess+'</b><span>/ '+goal+'</span></div></div>'
    +'<div style="min-width:0"><div class="lbl" style="margin-bottom:8px">'+esc(t('wk_title'))+'</div><span class="pill '+st.pill+'">'+esc(t('st_'+st.st))+'</span><p class="small muted" style="margin:10px 0 0;line-height:1.4">'+esc(t('st_'+st.st+'_d'))+'</p></div></div>'+week+'</div>';
   h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+importRow();
-  if(!W.length){return h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><h3>'+esc(t('empty_t'))+'</h3><p class="small muted" style="margin:6px 0 0">'+esc(t('empty_d'))+'</p></div>'}
+  var todayH=h;
+  if(!W.length){return {today:h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><h3>'+esc(t('empty_t'))+'</h3><p class="small muted" style="margin:6px 0 0">'+esc(t('empty_d'))+'</p></div>'}}
   var n4=weekly(8,function(){return 1}),v8=weekly(8,wVol),k8=weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:0});
   function sum4(a){return a.slice(4).reduce(function(x,y){return x+y},0)}
+  h='';
   h+='<div class="sechead"><h2>'+esc(t('last4'))+'</h2></div><div class="stats">'
    +'<div class="stat"><div class="k">'+esc(t('k_sessions'))+'</div><div class="v"><b>'+sum4(n4)+'</b></div>'+U.spark(n4,GREEN,90,30)+'</div>'
    +'<div class="stat"><div class="k">'+esc(t('k_volume'))+'</div><div class="v"><b>'+nf(sum4(v8)/1000,1)+'</b><small>t</small></div>'+U.spark(v8,RED,90,30)+'</div>'
    +'<div class="stat"><div class="k">'+esc(t('k_dist'))+'</div><div class="v"><b>'+nf(sum4(k8),0)+'</b><small>km</small></div>'+U.spark(k8,SKY,90,30)+'</div></div>';
+  var statsH=h;h='';
   h+='<div class="sechead"><h2>'+esc(t('recent'))+'</h2><span data-go="train" style="cursor:pointer;color:var(--sig)">'+esc(t('all'))+'</span></div>'+W.slice(0,3).map(itemHtml).join('');
-  return h;
+  return {today:todayH,stats:statsH,recent:h};
 }
+function home(){var b=homeBlocks();return (b.today||'')+(b.stats||'')+(b.recent||'')}
 
 /* ---------- liste des séances ---------- */
 function stravaState(){return A.strava()||{}}
@@ -377,7 +388,8 @@ function listBody(){
 }
 function list(){
   var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_train'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button></div>'+importRow();
-  h+='<div class="seg" style="margin-top:14px">'+[['hist','h_title'],['prog','t_prog']].map(function(x){return '<button type="button" data-tr="'+x[0]+'" class="'+(trTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
+  h+='<div class="seg" style="margin-top:14px">'+[['hist','h_title'],['prog','t_prog'],['plan','pg_title']].map(function(x){return '<button type="button" data-tr="'+x[0]+'" class="'+(trTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
+  if(trTab==='plan'&&window.HC_PROG)return h+window.HC_PROG.body();
   if(!loaded)return h+loadingCard();
   if(failed)return h+errCard();
   return h+(trTab==='prog'?progressBody():listBody());
@@ -445,5 +457,5 @@ function bind(root){
   var s=$('pgex');if(s)s.onchange=function(){pgEx=s.value;A.refresh()};
 }
 function ready(){return loaded}
-window.HC_TRAIN={progress:progressBody,u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
+window.HC_TRAIN={showPlan:function(){trTab='plan'},progress:progressBody,homeBlocks:homeBlocks,openStrengthWith:openStrengthWith,u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
 })();
