@@ -1317,7 +1317,7 @@ async function appWorkoutAdd(request, env) {
   const dur = Math.round(Number(b.duration_min)); const srpe = Number(b.srpe);
   if (!(dur >= 1 && dur <= 600)) throw new HttpError(400, 'Duree invalide.');
   if (!(srpe >= 1 && srpe <= 10)) throw new HttpError(400, 'Effort invalide.');
-  const d = b.data && typeof b.data === 'object' ? b.data : {};
+  let d = b.data && typeof b.data === 'object' ? b.data : {};
   if (kind === 'strength') {
     const ex = Array.isArray(d.exercises) ? d.exercises.slice(0, 20) : [];
     if (!ex.length) throw new HttpError(400, 'Ajoute au moins un exercice.');
@@ -1330,6 +1330,11 @@ async function appWorkoutAdd(request, env) {
     d.hr = d.hr ? Math.max(40, Math.min(230, Math.round(Number(d.hr)))) : null;
     const el = Number(d.elev);
     if (d.elev !== null && d.elev !== undefined && d.elev !== '' && el >= 0 && el <= 10000) d.elev = Math.round(el); else delete d.elev;
+  } else if (kind === 'other') {
+    const km = Number(d.km), el = Number(d.elev), o = { sport: clean(d.sport, 30), kcal: Math.max(0, Math.min(10000, Math.round(Number(d.kcal) || 0))), met: Math.max(0, Math.min(25, Number(d.met) || 0)) };
+    if (d.km !== null && d.km !== undefined && d.km !== '' && km > 0 && km <= 1000) o.km = Math.round(km * 100) / 100;
+    if (d.elev !== null && d.elev !== undefined && d.elev !== '' && el > 0 && el <= 10000) o.elev = Math.round(el);
+    d = o;
   }
   const payload = JSON.stringify(d);
   if (payload.length > 20000) throw new HttpError(400, 'Seance trop volumineuse.');

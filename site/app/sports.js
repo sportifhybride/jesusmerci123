@@ -30,6 +30,7 @@ function detail(id){
    +'<div class="field"><label for="spd">'+esc(t('r_date'))+'</label><input id="spd" type="date" max="'+T().today()+'" value="'+T().today()+'"></div>'
    +'<div class="field"><label for="spm">'+esc(t('sp_dur'))+'</label><input id="spm" type="number" inputmode="numeric" min="1" max="600" value="60"></div>'
    +'<div class="chips" style="margin-bottom:14px">'+[20,30,45,60,90,120].map(function(m){return '<button type="button" class="chip" data-m="'+m+'">'+m+' min</button>'}).join('')+'</div>'
+   +'<div class="row2"><div class="field"><label for="spkm">'+esc(t('sp_km'))+'</label><input id="spkm" type="number" inputmode="decimal" min="0" max="1000" step="0.1" placeholder="0"></div><div class="field"><label for="spel">'+esc(t('r_elev'))+'</label><input id="spel" type="number" inputmode="numeric" min="0" max="10000" step="1" placeholder="0"></div></div>'
    +'<div class="lbl">'+esc(t('effort'))+'</div><div class="effort">'+[1,2,3,4,5,6,7,8,9,10].map(function(v){return '<button type="button" data-e="'+v+'"'+(v===5?' class="on"':'')+'>'+v+'</button>'}).join('')+'</div>'
    +'<div class="card flat" style="text-align:center;padding:12px;margin-top:14px"><span class="muted small">'+esc(t('sp_kcal'))+'</span><div class="big2" id="spk">0<small> kcal</small></div><p class="small muted" style="margin:6px 0 0">'+esc(t('sp_kcal_d'))+' ('+esc(t('sp_w'))+' : '+Math.round(weight())+' kg)</p></div>'
    +'<div class="err" id="sperr"></div><button class="btn" type="button" id="spsave" style="margin-top:12px">'+esc(t('save_w'))+'</button><button class="btn alt" type="button" id="spback" style="margin-top:8px">'+esc(t('sp_change'))+'</button>';
@@ -43,7 +44,7 @@ function detail(id){
     var b=e.target.closest('#spsave');if(!b)return;
     upd();if(!(S.min>=1&&S.min<=600))return $('sperr').textContent=t('sp_err');
     b.disabled=true;var d=$('spd').value;
-    A.api('app/workout',{kind:'other',day:d&&d<=T().today()?d:T().today(),title:name(id),duration_min:S.min,srpe:S.eff,data:{sport:id,kcal:kcal(id,S.min,S.eff),met:MET[id]||5}})
+    A.api('app/workout',{kind:'other',day:d&&d<=T().today()?d:T().today(),title:name(id),duration_min:S.min,srpe:S.eff,data:(function(){var o={sport:id,kcal:kcal(id,S.min,S.eff),met:MET[id]||5},km=parseFloat(String($('spkm').value).replace(',','.')),el=parseFloat($('spel').value);if(km>0)o.km=km;if(el>0)o.elev=el;return o})()})
      .then(function(){return window.HC_TRAIN.load()}).then(function(){close();A.toast(t('sm_t'));A.refresh()})
      .catch(function(x){b.disabled=false;$('sperr').textContent=(x instanceof TypeError)?t('e_net'):(x.message||t('e_net'))});
   };

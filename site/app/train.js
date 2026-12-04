@@ -315,7 +315,7 @@ function openDetail(id){
     var km=w.data.dist_m/1000;
     h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(km,2)+'</b></div><div class="kv"><span>'+esc(t('r_time'))+'</span><b>'+durTxt(w.data.time_s)+'</b></div><div class="kv"><span>'+esc(t('r_pace'))+'</span><b>'+pace(w.data.time_s/km)+' '+esc(t('r_min_km'))+'</b></div>'+(w.data.elev!=null?'<div class="kv"><span>'+esc(t('r_elev'))+'</span><b>'+w.data.elev+' m</b></div>':'')+(w.data.hr?'<div class="kv"><span>'+esc(t('r_hr'))+'</span><b>'+w.data.hr+'</b></div>':'')+'</div>';
   }
-  if(w.kind==='other'&&w.data)h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('sp_kcal'))+'</span><b>'+(w.data.kcal||0)+' kcal</b></div></div>';
+  if(w.kind==='other'&&w.data)h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('sp_kcal'))+'</span><b>'+(w.data.kcal||0)+' kcal</b></div>'+(w.data.km?'<div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(w.data.km,2)+' km</b></div>':'')+(w.data.elev?'<div class="kv"><span>'+esc(t('r_elev'))+'</span><b>'+nf(w.data.elev,0)+' m</b></div>':'')+'</div>';
   h+='<button class="btn danger" type="button" data-a="del">'+ic('trash',18)+esc(t('h_del'))+'</button>';
   d.sh.innerHTML=h;d.bg.onclick=d.close;
   var armed=false;
@@ -353,13 +353,14 @@ function homeBlocks(){
   h+='<div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button><button type="button" class="sp" data-act="sport"><span class="ib">'+ic('flame',20)+'</span>'+esc(t('qa_sport'))+'</button></div>'+importRow();
   var todayH=h;
   if(!W.length){return {today:h+'<div class="empty" style="margin-top:14px"><div class="ib">'+ic('flame',24)+'</div><h3>'+esc(t('empty_t'))+'</h3><p class="small muted" style="margin:6px 0 0">'+esc(t('empty_d'))+'</p></div>'}}
-  var n4=weekly(8,function(){return 1}),v8=weekly(8,wVol),k8=weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:0});
+  var n4=weekly(8,function(){return 1}),v8=weekly(8,wVol),k8=weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:(w.kind==='other'&&w.data&&w.data.km?w.data.km:0)}),e8=weekly(8,function(w){return w.data&&w.data.elev&&(w.kind==='run'||w.kind==='other')?w.data.elev:0});
   function sum4(a){return a.slice(4).reduce(function(x,y){return x+y},0)}
   h='';
   h+='<div class="sechead"><h2>'+esc(t('last4'))+'</h2></div><div class="stats">'
    +'<div class="stat"><div class="k">'+esc(t('k_sessions'))+'</div><div class="v"><b>'+sum4(n4)+'</b></div>'+U.spark(n4,GREEN,90,30)+'</div>'
    +'<div class="stat"><div class="k">'+esc(t('k_volume'))+'</div><div class="v"><b>'+nf(sum4(v8)/1000,1)+'</b><small>t</small></div>'+U.spark(v8,RED,90,30)+'</div>'
-   +'<div class="stat"><div class="k">'+esc(t('k_dist'))+'</div><div class="v"><b>'+nf(sum4(k8),0)+'</b><small>km</small></div>'+U.spark(k8,SKY,90,30)+'</div></div>';
+   +'<div class="stat"><div class="k">'+esc(t('k_dist'))+'</div><div class="v"><b>'+nf(sum4(k8),0)+'</b><small>km</small></div>'+U.spark(k8,SKY,90,30)+'</div>'
+   +'<div class="stat"><div class="k">'+esc(t('k_elev'))+'</div><div class="v"><b>'+nf(sum4(e8),0)+'</b><small>m</small></div>'+U.spark(e8,'#c98aff',90,30)+'</div></div>';
   var statsH=h;h='';
   h+='<div class="sechead"><h2>'+esc(t('recent'))+'</h2><span data-go="train" style="cursor:pointer;color:var(--sig)">'+esc(t('all'))+'</span></div>'+W.slice(0,3).map(itemHtml).join('');
   return {today:todayH,stats:statsH,recent:h};
