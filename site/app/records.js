@@ -38,12 +38,14 @@ function body(){
   h+=cur.slice().sort(function(a,b){return a-b}).map(row).join('');
   h+='<details class="card" style="padding:12px 16px;margin-top:12px"><summary style="cursor:pointer;font-weight:700">'+esc(t('rr_choose'))+'</summary><div class="chips" style="margin-top:10px">'+DISTS.map(function(d){return '<button type="button" class="chip'+(cur.indexOf(d)>=0?' on':'')+'" data-rc="'+d+'">'+esc(dlabel(d))+'</button>'}).join('')+'</div></details>';
   h+='<button class="btn" type="button" id="rradd" style="margin-top:12px">'+ic('plus',18)+' '+esc(t('rr_add'))+'</button>';
+  var TR=window.HC_TRAIN,F=TR&&TR.ready&&TR.ready()?TR.strengthRecords():[];
+  if(F.length)h+='<div class="sechead"><h2>'+esc(t('rr_force'))+'</h2></div><p class="small muted" style="margin:0 0 8px">'+esc(t('rr_force_d'))+'</p>'+F.slice(0,12).map(function(f){return '<div class="item" style="cursor:default"><span class="ib f">'+ic('trophy',20)+'</span><span class="tx"><b>'+esc(f.name)+'</b><span>'+(f.day?esc(dateTxt(f.day))+' · ':'')+esc(String(f.n))+' '+esc(t('rr_force_n'))+'</span></span><b style="font-family:var(--disp);font-size:22px;color:var(--sig)">'+esc(TR.u.nf(f.best,1))+' kg</b></div>'}).join('');
   h+='<div class="card" style="margin-top:12px"><div class="lbl">Strava</div><p class="small muted" style="margin:6px 0 10px">'+esc(t(S.connected?'rr_auto_on':'rr_auto_off'))+'</p><button class="btn alt sm" type="button" id="rrstrava">'+esc(t(S.connected?'im_sync':'im_connect'))+'</button></div>';
   return h;
 }
 function tool(){
   var H=window.HC_TOOLS;
-  return {html:H.back()+H.head('tl_rrun')+'<div id="rrbody">'+body()+'</div>',bind:function(){host=$('rrbody');wire();if(!loaded)load().then(redraw);else redraw()}};
+  return {html:H.back()+H.head('tl_rrun')+'<div id="rrbody">'+body()+'</div>',bind:function(){host=$('rrbody');wire();if(!loaded)load().then(redraw);else redraw();var TR=window.HC_TRAIN;if(TR&&TR.load&&!TR.ready()){var p=TR.load();if(p&&p.then)p.then(redraw)}}};
 }
 function redraw(){if(host&&document.body.contains(host)){host.innerHTML=body();wire()}}
 function wire(){
@@ -93,8 +95,10 @@ function homeBlock(){
   if(!loaded)return '';
   var c=sel().slice().sort(function(a,b){return a-b}).filter(function(d){return best(d)}).slice(0,3);
   var h='<div class="sechead"><h2>'+esc(t('tl_rrun'))+'</h2></div>';
-  if(!c.length)return h+'<button class="card hcard" type="button" data-go="tools" data-tool-go="rrun" style="color:inherit"><p class="small muted" style="margin:0">'+esc(t('rr_home_empty'))+'</p></button>';
-  return h+c.map(function(d){var b=best(d);return '<div class="item" data-go="tools" data-tool-go="rrun" style="cursor:pointer"><span class="ib f">'+ic('trophy',20)+'</span><span class="tx"><b>'+esc(dlabel(d))+'</b><span>'+esc(dateTxt(b.day))+'</span></span><b style="font-family:var(--disp);font-size:22px;color:var(--sig)">'+esc(fmtT(b.v2))+'</b></div>'}).join('');
+  var TR=window.HC_TRAIN,F=TR&&TR.ready&&TR.ready()?TR.strengthRecords().slice(0,3):[];
+  var fh=F.length?'<div class="sechead"><h2>'+esc(t('rr_force'))+'</h2></div>'+F.map(function(f){return '<div class="item" data-go="tools" data-tool-go="rrun" style="cursor:pointer"><span class="ib f">'+ic('trophy',20)+'</span><span class="tx"><b>'+esc(f.name)+'</b><span>'+(f.day?esc(dateTxt(f.day)):'')+'</span></span><b style="font-family:var(--disp);font-size:22px;color:var(--sig)">'+esc(TR.u.nf(f.best,1))+' kg</b></div>'}).join(''):'';
+  if(!c.length)return h+'<button class="card hcard" type="button" data-go="tools" data-tool-go="rrun" style="color:inherit"><p class="small muted" style="margin:0">'+esc(t('rr_home_empty'))+'</p></button>'+fh;
+  return h+c.map(function(d){var b=best(d);return '<div class="item" data-go="tools" data-tool-go="rrun" style="cursor:pointer"><span class="ib f">'+ic('trophy',20)+'</span><span class="tx"><b>'+esc(dlabel(d))+'</b><span>'+esc(dateTxt(b.day))+'</span></span><b style="font-family:var(--disp);font-size:22px;color:var(--sig)">'+esc(fmtT(b.v2))+'</b></div>'}).join('')+fh;
 }
 window.HC_RECORDS={tool:tool,load:load,ready:ready,reset:reset,home:homeBlock};
 })();

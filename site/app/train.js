@@ -86,7 +86,7 @@ function startRest(sec){
   el.innerHTML='<span class="small muted">'+esc(t('rest'))+'</span><b>0:00</b><button type="button" data-r="plus">'+esc(t('rest_plus'))+'</button><button type="button" data-r="skip">'+esc(t('rest_skip'))+'</button>';
   document.body.appendChild(el);rest.el=el;
   el.onclick=function(e){var b=e.target.closest('button');if(!b)return;if(b.dataset.r==='plus')rest.end+=30000;else stopRest()};
-  function tick(){var left=Math.ceil((rest.end-Date.now())/1000);if(left<=0){beep();stopRest();A.toast(t('rest_done'));return}if(rest.el)rest.el.querySelector('b').textContent=Math.floor(left/60)+':'+pad(left%60)}
+  function tick(){var left=Math.ceil((rest.end-Date.now())/1000);if(left<=0){beep();try{if(navigator.vibrate)navigator.vibrate([200,100,200])}catch(e){}stopRest();A.toast(t('rest_done'));return}if(rest.el)rest.el.querySelector('b').textContent=Math.floor(left/60)+':'+pad(left%60)}
   tick();if(rest.el)rest.tm=setInterval(tick,250);
 }
 
@@ -361,9 +361,18 @@ function homeBlocks(){
    +'<div class="stat"><div class="k">'+esc(t('k_volume'))+'</div><div class="v"><b>'+nf(sum4(v8)/1000,1)+'</b><small>t</small></div>'+U.spark(v8,RED,90,30)+'</div>'
    +'<div class="stat"><div class="k">'+esc(t('k_dist'))+'</div><div class="v"><b>'+nf(sum4(k8),0)+'</b><small>km</small></div>'+U.spark(k8,SKY,90,30)+'</div>'
    +'<div class="stat"><div class="k">'+esc(t('k_elev'))+'</div><div class="v"><b>'+nf(sum4(e8),0)+'</b><small>m</small></div>'+U.spark(e8,'#c98aff',90,30)+'</div></div>';
-  var statsH=h;h='';
+  var statsH=weekBilan()+h;h='';
   h+='<div class="sechead"><h2>'+esc(t('recent'))+'</h2><span data-go="train" style="cursor:pointer;color:var(--sig)">'+esc(t('all'))+'</span></div>'+W.slice(0,3).map(itemHtml).join('');
   return {today:todayH,stats:statsH,recent:h};
+}
+function strengthRecords(){var m=exStats();return Object.keys(m).filter(function(k){return m[k].best>0}).map(function(k){var o=m[k],bd=null;o.hist.forEach(function(h){if(Math.abs(h.y-o.best)<0.01)bd=h});return {name:o.name,best:o.best,day:bd?bd.day:null,n:o.n}}).sort(function(a,b){return b.best-a.best})}
+function weekBilan(){
+  var td=midnight(new Date()),dw=td.getDay();if(dw!==0&&dw!==1)return '';
+  var mon=monday(td);if(dw===1)mon=addDays(mon,-7);
+  var a=ymd(mon),b=ymd(addDays(mon,6)),n=0,v=0,k=0,e=0,m=0;
+  W.forEach(function(w){if(w.day>=a&&w.day<=b){n++;v+=wVol(w);m+=w.duration_min||0;if(w.kind==='run'&&w.data)k+=w.data.dist_m/1000;else if(w.kind==='other'&&w.data&&w.data.km)k+=w.data.km;if(w.data&&w.data.elev&&(w.kind==='run'||w.kind==='other'))e+=w.data.elev}});
+  var c=function(val,l){return '<div class="stat"><div class="k">'+esc(l)+'</div><div class="v"><b>'+val+'</b></div></div>'};
+  return '<div class="sechead"><h2>'+esc(t(dw===0?'bw_title':'bw_last'))+'</h2></div><div class="stats">'+c(n,t('k_sessions'))+c(nf(m/60,1)+' h',t('bw_time'))+c(nf(k,0)+' km',t('k_dist'))+c(nf(e,0)+' m',t('k_elev'))+(v>0?c(nf(v/1000,1)+' t',t('k_volume')):'')+'</div>';
 }
 function home(){var b=homeBlocks();return (b.today||'')+(b.stats||'')+(b.recent||'')}
 
@@ -463,5 +472,5 @@ function bind(root){
   var s=$('pgex');if(s)s.onchange=function(){pgEx=s.value;A.refresh()};
 }
 function ready(){return loaded}
-window.HC_TRAIN={showPlan:function(){trTab='plan'},progress:progressBody,homeBlocks:homeBlocks,openStrengthWith:openStrengthWith,u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
+window.HC_TRAIN={strengthRecords:strengthRecords,showPlan:function(){trTab='plan'},progress:progressBody,homeBlocks:homeBlocks,openStrengthWith:openStrengthWith,u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
 })();

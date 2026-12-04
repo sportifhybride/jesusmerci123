@@ -614,6 +614,13 @@ const SCHEMA = [
   "ALTER TABLE app_reminders ADD COLUMN motiv TEXT",
   "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT",
   "ALTER TABLE app_reminders ADD COLUMN pending TEXT",
+  "ALTER TABLE app_reminders ADD COLUMN water TEXT",
+  "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT",
+  "ALTER TABLE app_reminders ADD COLUMN sleep TEXT",
+  "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT",
+  "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT",
+  "CREATE TABLE IF NOT EXISTS app_opens (user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (user_id, day))",
   "CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, prenom TEXT NOT NULL, nom TEXT NOT NULL, tel TEXT, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)",
@@ -697,7 +704,20 @@ async function appMe(request, env) {
   if (!u) return json({ user: null });
   const st = await env.DB.prepare('SELECT last_sync FROM app_strava WHERE user_id = ?').bind(u.id).first();
   const ac = await env.DB.prepare("SELECT expires_at, CAST(julianday(expires_at) - julianday('now') AS INTEGER) AS days_left FROM app_codes WHERE user_id = ? AND revoked = 0 AND expires_at IS NOT NULL ORDER BY expires_at DESC LIMIT 1").bind(u.id).first();
-  return json({ access: ac ? { expires_at: ac.expires_at, days_left: ac.days_left } : null, user: publicApp(u), strava: { ready: stravaReady(env), connected: !!st, last_sync: st ? st.last_sync : null } });
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date());
+  let streakDays = 1, bestStreak = 1;
+  try {
+    await env.DB.prepare('INSERT OR IGNORE INTO app_opens (user_id, day) VALUES (?, ?)').bind(u.id, today).run();
+    const { results: od } = await env.DB.prepare('SELECT day FROM app_opens WHERE user_id = ? ORDER BY day DESC LIMIT 400').bind(u.id).all();
+    const dn = (d) => Math.round(Date.parse(d + 'T00:00:00Z') / 86400000);
+    const days = od.map((x) => dn(x.day));
+    streakDays = 0; bestStreak = 0;
+    let run = 0, prev = null;
+    for (const d of days) { run = prev !== null && prev - d === 1 ? run + 1 : 1; if (run > bestStreak) bestStreak = run; prev = d; }
+    let expect = dn(today);
+    for (const d of days) { if (d === expect) { streakDays++; expect--; } else if (d < expect) break; }
+  } catch (e) { /* non bloquant */ }
+  return json({ streak_days: streakDays, best_streak: bestStreak, access: ac ? { expires_at: ac.expires_at, days_left: ac.days_left } : null, user: publicApp(u), strava: { ready: stravaReady(env), connected: !!st, last_sync: st ? st.last_sync : null } });
 }
 /* ---------- nutrition : repas et poids ---------- */
 async function appNutri(request, env) {
@@ -1012,10 +1032,10 @@ const okEndpoint = (e) => { try { const h = new URL(e); return h.protocol === 'h
 async function appRemindersGet(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
-  const r = await env.DB.prepare('SELECT tz, times, sub, enabled, motiv FROM app_reminders WHERE user_id = ?').bind(u.id).first();
+  const r = await env.DB.prepare('SELECT tz, times, sub, enabled, motiv, water, sleep, weekly FROM app_reminders WHERE user_id = ?').bind(u.id).first();
   const v = await vapid(env);
   let times = []; try { times = JSON.parse((r && r.times) || '[]'); } catch (e) { /* vide */ }
-  return json({ times, tz: (r && r.tz) || '', enabled: r ? !!r.enabled : true, push: !!(r && r.sub), motiv: (r && r.motiv) || '', key: v.pub });
+  return json({ times, tz: (r && r.tz) || '', enabled: r ? !!r.enabled : true, push: !!(r && r.sub), motiv: (r && r.motiv) || '', water: !!(r && r.water), sleep: (r && r.sleep) || '', weekly: !!(r && r.weekly), key: v.pub });
 }
 async function appRemindersSet(request, env) {
   const u = await appUser(request, env);
@@ -1031,17 +1051,51 @@ async function appRemindersSet(request, env) {
   const subv = sub === undefined ? (cur ? cur.sub : null) : sub;
   await env.DB.prepare('INSERT INTO app_reminders (user_id, tz, times, sub, enabled, motiv) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET tz = excluded.tz, times = excluded.times, sub = excluded.sub, enabled = excluded.enabled, motiv = excluded.motiv')
     .bind(u.id, tz, JSON.stringify(times), subv, b.enabled === false ? 0 : 1, mv === undefined ? ((cur && cur.motiv) || '') : mv).run();
+  if (b.water !== undefined) await env.DB.prepare('UPDATE app_reminders SET water = ? WHERE user_id = ?').bind(b.water ? '1' : '', u.id).run();
+  if (b.sleep !== undefined) await env.DB.prepare('UPDATE app_reminders SET sleep = ? WHERE user_id = ?').bind(/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.sleep)) ? String(b.sleep) : '', u.id).run();
+  if (b.weekly !== undefined) await env.DB.prepare('UPDATE app_reminders SET weekly = ? WHERE user_id = ?').bind(b.weekly ? 1 : 0, u.id).run();
   return json({ ok: true, times, push: !!subv, motiv: mv === undefined ? ((cur && cur.motiv) || '') : mv });
 }
 const QUOTES = {"fr": ["La discipline, c'est faire ce qu'il faut même quand l'envie n'est pas là.", "Un petit pas chaque jour vaut mieux qu'un grand pas de temps en temps.", "Tu n'as pas besoin d'être parfait, tu as besoin d'être régulier.", "Les jours difficiles font aussi partie du progrès.", "Ce n'est pas la motivation qui te fait avancer, c'est l'habitude. Construis-la.", "Même une mauvaise séance vaut mieux que celle que tu n'as pas faite.", "Le progrès est lent, mais il ne s'arrête que si tu t'arrêtes.", "Chaque répétition te rapproche de la personne que tu veux devenir.", "Tu ne reviens pas à zéro après un jour difficile : tu continues.", "La régularité bat l'intensité sur la durée.", "Ce que tu fais aujourd'hui, ton futur toi te dira merci.", "Persévérer, c'est se relever une fois de plus que l'on est tombé.", "Les résultats arrivent à ceux qui restent quand c'est dur.", "Fais-le même fatigué : c'est là que tu deviens plus fort.", "Le succès, c'est la somme de petits efforts répétés jour après jour.", "Ne compare pas ton début au milieu des autres.", "Un jour sans envie reste un jour où tu peux avancer un peu.", "La discipline te donne la liberté que la motivation ne te donne qu'un instant.", "Tu progresses même les jours où tu ne le sens pas.", "Commence petit, mais commence aujourd'hui.", "Le plateau fait partie du chemin. Continue.", "Les grandes réussites sont faites de journées ordinaires bien exécutées.", "Sois fier de ta constance, pas seulement de tes résultats.", "Chaque jour où tu te présentes compte.", "La force se construit dans l'effort, pas dans le confort.", "Tu es plus capable que ce que tu crois : prouve-le aujourd'hui.", "Les moments durs te forgent. Ils ne te définissent pas.", "Un objectif, un plan, de la patience : le reste vient avec le temps.", "Ne t'arrête pas parce que c'est lent. Arrête-toi quand c'est fini.", "Aujourd'hui, choisis la version de toi qui persévère."], "en": ["Discipline is doing what needs to be done even when you don't feel like it.", "A small step every day beats a big step once in a while.", "You don't need to be perfect, you need to be consistent.", "Hard days are part of progress too.", "Motivation doesn't move you forward, habit does. Build it.", "Even a bad workout beats the one you skipped.", "Progress is slow, but it only stops if you stop.", "Every rep brings you closer to the person you want to become.", "One hard day doesn't send you back to zero: you keep going.", "Consistency beats intensity in the long run.", "Your future self will thank you for what you do today.", "Perseverance means getting up one more time than you fell.", "Results come to those who stay when it gets hard.", "Do it even when tired: that's where you get stronger.", "Success is the sum of small efforts repeated day after day.", "Don't compare your beginning to someone else's middle.", "A day without motivation is still a day you can move forward a little.", "Discipline gives you the freedom that motivation only gives you for a moment.", "You are progressing even on the days you don't feel it.", "Start small, but start today.", "A plateau is part of the path. Keep going.", "Great achievements are made of ordinary days done well.", "Be proud of your consistency, not only your results.", "Every day you show up counts.", "Strength is built in effort, not in comfort.", "You are more capable than you think: prove it today.", "Hard moments forge you. They don't define you.", "One goal, one plan, some patience: the rest comes with time.", "Don't stop because it's slow. Stop when it's done.", "Today, choose the version of you that keeps going."], "es": ["La disciplina es hacer lo que hay que hacer aunque no tengas ganas.", "Un pequeño paso cada día vale más que un gran paso de vez en cuando.", "No necesitas ser perfecto, necesitas ser constante.", "Los días difíciles también forman parte del progreso.", "No es la motivación la que te hace avanzar, es el hábito. Constrúyelo.", "Incluso un mal entrenamiento vale más que el que no hiciste.", "El progreso es lento, pero solo se detiene si tú te detienes.", "Cada repetición te acerca a la persona que quieres ser.", "Un día difícil no te devuelve a cero: sigues adelante.", "La constancia gana a la intensidad a largo plazo.", "Tu yo del futuro te dará las gracias por lo que hagas hoy.", "Perseverar es levantarse una vez más de las que te caíste.", "Los resultados llegan a quienes se quedan cuando se pone difícil.", "Hazlo aunque estés cansado: ahí es donde te vuelves más fuerte.", "El éxito es la suma de pequeños esfuerzos repetidos día tras día.", "No compares tu principio con la mitad de otros.", "Un día sin ganas sigue siendo un día para avanzar un poco.", "La disciplina te da la libertad que la motivación solo te da un momento.", "Progresas incluso los días en que no lo notas.", "Empieza poco a poco, pero empieza hoy.", "El estancamiento forma parte del camino. Sigue.", "Los grandes logros se hacen de días normales bien hechos.", "Siéntete orgulloso de tu constancia, no solo de tus resultados.", "Cada día que apareces cuenta.", "La fuerza se construye en el esfuerzo, no en la comodidad.", "Eres más capaz de lo que crees: demuéstralo hoy.", "Los momentos duros te forjan. No te definen.", "Un objetivo, un plan y paciencia: lo demás llega con el tiempo.", "No pares porque vaya lento. Para cuando hayas terminado.", "Hoy elige la versión de ti que persevera."]};
+/* bilan de la semaine (lundi a dimanche, fuseau de l'utilisateur) */
+async function weeklySummary(env, u, l) {
+  const rr = await env.DB.prepare('SELECT tz FROM app_reminders WHERE user_id = ?').bind(u.id).first();
+  const tz = (rr && rr.tz) || 'Europe/Paris';
+  const ymd = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+  const now = new Date(), today = ymd(now);
+  const wd = (new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  const mon = ymd(new Date(Date.parse(today + 'T00:00:00Z') - wd * 86400000));
+  const { results } = await env.DB.prepare('SELECT kind, duration_min, data FROM app_workouts WHERE user_id = ? AND day >= ? AND day <= ?').bind(u.id, mon, today).all();
+  let km = 0, vol = 0, min = 0, elev = 0;
+  for (const w of results) {
+    min += Number(w.duration_min) || 0;
+    let d = {}; try { d = JSON.parse(w.data || '{}'); } catch (e) { /* vide */ }
+    if (d.dist_m) km += d.dist_m / 1000; else if (d.km) km += Number(d.km) || 0;
+    if (d.elev) elev += Number(d.elev) || 0;
+    if (w.kind === 'strength' && Array.isArray(d.exercises)) for (const e of d.exercises) for (const s of e.sets || []) { const kg = parseFloat(s.kg), rp = parseFloat(s.reps); if (kg > 0 && rp > 0 && s.done !== false) vol += kg * rp; }
+  }
+  const n = results.length, r1 = (x) => String(Math.round(x * 10) / 10).replace('.', l === 'en' ? '.' : ',');
+  const parts = { fr: [n + (n > 1 ? ' séances' : ' séance')], en: [n + (n === 1 ? ' session' : ' sessions')], es: [n + (n === 1 ? ' sesión' : ' sesiones')] }[l];
+  if (min) parts.push(Math.round(min / 60 * 10) / 10 + ' h');
+  if (km >= 0.1) parts.push(r1(km) + ' km');
+  if (elev >= 10) parts.push('D+ ' + Math.round(elev) + ' m');
+  if (vol >= 100) parts.push(r1(vol / 1000) + ' t');
+  const head = { fr: 'Ta semaine : ', en: 'Your week: ', es: 'Tu semana: ' }[l];
+  const tail = n === 0 ? { fr: ' Une nouvelle semaine commence demain, un petit pas suffit.', en: ' A new week starts tomorrow, one small step is enough.', es: ' Mañana empieza una nueva semana, un pequeño paso basta.' }[l] : { fr: ' Bravo pour ta régularité !', en: ' Well done for staying consistent!', es: '¡Bien por tu regularidad!' }[l];
+  return head + parts.join(' · ') + '.' + tail;
+}
 async function appPushNext(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const r = await env.DB.prepare('SELECT pending FROM app_reminders WHERE user_id = ?').bind(u.id).first();
   if (!r || !r.pending) return json({ kind: '' });
   await env.DB.prepare('UPDATE app_reminders SET pending = NULL WHERE user_id = ?').bind(u.id).run();
+  const l = ['fr', 'en', 'es'].includes(u.lang) ? u.lang : 'fr';
+  if (r.pending === 'water') return json({ kind: 'water', body: ({ fr: 'Pense à boire un verre d’eau. Ton corps te remerciera.', en: 'Time for a glass of water. Your body will thank you.', es: 'Es hora de beber un vaso de agua. Tu cuerpo te lo agradecerá.' })[l] });
+  if (r.pending === 'sleep') return json({ kind: 'sleep', body: ({ fr: 'Il est bientôt l’heure de dormir. Un bon sommeil, c’est la moitié de la progression.', en: 'Almost bedtime. Good sleep is half of your progress.', es: 'Casi es hora de dormir. Dormir bien es la mitad del progreso.' })[l] });
+  if (r.pending === 'weekly') return json({ kind: 'weekly', body: await weeklySummary(env, u, l) });
   if (r.pending !== 'motiv') return json({ kind: 'rem' });
-  const l = ['fr', 'en', 'es'].includes(u.lang) ? u.lang : 'fr', list = QUOTES[l];
+  const list = QUOTES[l];
   const day = Math.floor(Date.now() / 86400000);
   return json({ kind: 'motiv', body: list[(day * 7 + u.id) % list.length] });
 }
@@ -1069,7 +1123,7 @@ export async function runReminders(env, now = new Date()) {
   if (!env.DB) return { sent: 0 };
   await ensureSchema(env);
   try { await expiryMails(env); } catch (e) { console.error('expiry mails', e && e.message); }
-  const { results } = await env.DB.prepare('SELECT user_id, tz, times, sub, last_sent, motiv, motiv_sent FROM app_reminders WHERE enabled = 1 AND sub IS NOT NULL').all();
+  const { results } = await env.DB.prepare('SELECT user_id, tz, times, sub, last_sent, motiv, motiv_sent, water, water_sent, sleep, sleep_sent, weekly, weekly_sent FROM app_reminders WHERE enabled = 1 AND sub IS NOT NULL').all();
   if (!results.length) return { sent: 0 };
   const v = await vapid(env);
   let sent = 0;
@@ -1088,6 +1142,24 @@ export async function runReminders(env, now = new Date()) {
       let did = false;
       if (r.motiv && hit(r.motiv) && r.motiv_sent !== date) {
         if (await push('motiv')) { await env.DB.prepare('UPDATE app_reminders SET motiv_sent = ? WHERE user_id = ?').bind(date, r.user_id).run(); sent++; did = true; }
+      }
+      const dow = new Intl.DateTimeFormat('en-GB', { timeZone: r.tz || 'Europe/Paris', weekday: 'short' }).format(now);
+      if (!did && r.weekly && dow === 'Sun' && hit('18:00') && r.weekly_sent !== date) {
+        if (await push('weekly')) { await env.DB.prepare('UPDATE app_reminders SET weekly_sent = ? WHERE user_id = ?').bind(date, r.user_id).run(); sent++; }
+        did = true;
+      }
+      if (!did && r.sleep && hit(r.sleep) && r.sleep_sent !== date) {
+        if (await push('sleep')) { await env.DB.prepare('UPDATE app_reminders SET sleep_sent = ? WHERE user_id = ?').bind(date, r.user_id).run(); sent++; }
+        did = true;
+      }
+      if (!did && r.water) {
+        for (const hr of ['10:00', '12:30', '15:00', '17:30']) {
+          const wk = date + ' ' + hr;
+          if (hit(hr) && r.water_sent !== wk) {
+            if (await push('water')) { await env.DB.prepare('UPDATE app_reminders SET water_sent = ? WHERE user_id = ?').bind(wk, r.user_id).run(); sent++; }
+            did = true; break;
+          }
+        }
       }
       if (!did) {
         for (const t of times) {

@@ -3,7 +3,7 @@
 var root=document.getElementById('root');
 var LANGS=['fr','en','es'];
 var lang=(function(){try{var l=localStorage.getItem('hc_app_lang');if(LANGS.indexOf(l)>=0)return l}catch(e){}var n=(navigator.language||'fr').slice(0,2);return LANGS.indexOf(n)>=0?n:'fr'})();
-var strava={ready:false,connected:false},user=null,tab='home',draft={},deferred=null,tool=null;
+var strava={ready:false,connected:false},streakD=0,bestD=0,user=null,tab='home',draft={},deferred=null,tool=null;
 var WA='https://wa.me/33767927163',IG='https://www.instagram.com/sportifhybride';
 function t(k){var d=window.HC_T[lang]||window.HC_T.fr;return d[k]!==undefined?d[k]:(window.HC_T.fr[k]||k)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -28,7 +28,7 @@ function gate(){
   document.getElementById('go').onclick=go;
   function go(){
     var b=document.getElementById('go'),er=document.getElementById('err');er.textContent='';b.disabled=true;
-    api('app/login',{code:'APP-'+inp.value,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);return api('app/me').then(function(m){strava=m.strava||strava;access=m.access||null}).catch(function(){})}).then(function(){start()})
+    api('app/login',{code:'APP-'+inp.value,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);return api('app/me').then(function(m){strava=m.strava||strava;access=m.access||null;streakD=m.streak_days||0;bestD=m.best_streak||0}).catch(function(){})}).then(function(){start()})
       .catch(function(e){b.disabled=false;er.textContent=(e instanceof TypeError)?t('net_err'):(/invalide|desactiv/i.test(e.message)?t('code_bad'):e.message)});
   }
 }
@@ -96,17 +96,17 @@ function viewHome(){
    +order.map(function(k){return B[k]||''}).join('')
    +'<button class="btn alt sm" type="button" data-m="home" style="margin:18px 0 0">'+esc(t('hm_btn'))+'</button>';
 }
-var BADGES=[['b_first',function(x){return x.sessions>=1}],['b_10',function(x){return x.sessions>=10}],['b_25',function(x){return x.sessions>=25}],['b_50',function(x){return x.sessions>=50}],['b_km50',function(x){return x.km>=50}],['b_km100',function(x){return x.km>=100}],['b_streak4',function(x){return x.streak>=4}],['b_pr',function(x){return x.prs>=1}],['b_vol10',function(x){return x.vol>=10000}],['b_long10',function(x){return x.longest>=10}]];
+var BADGES=[['b_first',function(x){return x.sessions>=1}],['b_10',function(x){return x.sessions>=10}],['b_25',function(x){return x.sessions>=25}],['b_50',function(x){return x.sessions>=50}],['b_km50',function(x){return x.km>=50}],['b_km100',function(x){return x.km>=100}],['b_streak4',function(x){return x.streak>=4}],['b_pr',function(x){return x.prs>=1}],['b_vol10',function(x){return x.vol>=10000}],['b_long10',function(x){return x.longest>=10}],['b_d3',function(x){return x.sd>=3}],['b_d7',function(x){return x.sd>=7}],['b_d14',function(x){return x.sd>=14}],['b_d30',function(x){return x.sd>=30}],['b_d60',function(x){return x.sd>=60}],['b_d100',function(x){return x.sd>=100}]];
 function mrow(act,icon,c,title,sub,right){return '<div class="sec" data-m="'+act+'" style="--c:'+c+'"><div class="ic-b">'+window.HC_UI.icon(icon,22)+'</div><div><h3>'+esc(title)+'</h3><p>'+esc(sub)+'</p></div>'+(right||'<span class="chev">'+window.HC_UI.icon('right',18)+'</span>')+'</div>'}
 function viewMe(){
   var isIos=/iphone|ipad|ipod/i.test(navigator.userAgent),standalone=window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
-  var st=window.HC_TRAIN.statsFor(),ini=(user.prenom||'?').trim().charAt(0).toUpperCase(),nf=window.HC_TRAIN.u.nf;
+  var st=window.HC_TRAIN.statsFor();st.sd=Math.max(bestD,streakD);var ini=(user.prenom||'?').trim().charAt(0).toUpperCase(),nf=window.HC_TRAIN.u.nf;
   var pills=String(user.objectif||'').split(',').filter(Boolean).map(function(o){return t('o_'+o)}).concat([user.niveau?t('n_'+user.niveau):'']).filter(Boolean).map(function(x){return '<span class="pill">'+esc(x)+'</span>'}).join('');
   var inst=standalone?'':'<div class="help" style="margin-top:12px"><p style="margin:0">'+esc(isIos?t('p_ios'):t('p_android'))+'</p>'+(deferred?'<button class="btn sm" id="inst" type="button" style="margin-top:10px">'+esc(t('p_install_btn'))+'</button>':'')+'</div>';
   function stat(v,l){return '<div class="card" style="margin:0;text-align:center;padding:14px 8px"><div class="big" style="font-size:30px">'+v+'</div><div class="muted small">'+esc(l)+'</div></div>'}
   return '<div class="top">'+brand()+'</div>'
    +'<div class="pfhero"><div class="av">'+esc(ini)+'</div><div style="min-width:0"><h1>'+esc(user.prenom)+'</h1><div class="chips">'+pills+'</div></div></div>'
-   +'<div class="sechead"><h2>'+esc(t('pf_stats'))+'</h2></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px">'+stat(st.sessions,t('pf_sessions'))+stat(nf(st.km,0),t('pf_km'))+stat(nf(st.vol/1000,1),t('pf_vol'))+stat(st.streak,t('pf_streak'))+'</div>'
+   +'<div class="sechead"><h2>'+esc(t('pf_stats'))+'</h2></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px">'+stat(st.sessions,t('pf_sessions'))+stat(nf(st.km,0),t('pf_km'))+stat(nf(st.vol/1000,1),t('pf_vol'))+stat(st.streak,t('pf_streak'))+stat(streakD,t('pf_streakd'))+stat(Math.max(bestD,streakD),t('pf_bestd'))+'</div>'
    +(window.HC_SPORT?window.HC_SPORT.played():'')+'<div class="sechead"><h2>'+esc(t('pf_badges'))+'</h2></div><div class="card"><div class="badges">'+BADGES.map(function(b){var on=b[1](st);return '<div class="badge'+(on?' on':'')+'"><span class="bi">'+window.HC_UI.icon(on?'trophy':'flame',24)+'</span>'+esc(t(b[0]))+'</div>'}).join('')+'</div></div>'
    +'<div class="menu"><div class="sechead"><h2>'+esc(t('pf_app'))+'</h2></div>'
    +mrow('edit','user','#35ff84',t('pf_edit'),t('pf_edit_d'))
@@ -173,5 +173,5 @@ function start(){
 }
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e});
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{scope:'/app/'}).catch(function(){})})}
-api('app/me').then(function(d){user=d.user;strava=d.strava||strava;access=d.access||null;if(user&&user.lang&&!localStorage.getItem('hc_app_lang')&&LANGS.indexOf(user.lang)>=0)setLang(user.lang);start()}).catch(function(){user=null;gate()});
+api('app/me').then(function(d){user=d.user;strava=d.strava||strava;access=d.access||null;streakD=d.streak_days||0;bestD=d.best_streak||0;if(user&&user.lang&&!localStorage.getItem('hc_app_lang')&&LANGS.indexOf(user.lang)>=0)setLang(user.lang);start()}).catch(function(){user=null;gate()});
 })();
