@@ -28,7 +28,7 @@ function gate(){
   document.getElementById('go').onclick=go;
   function go(){
     var b=document.getElementById('go'),er=document.getElementById('err');er.textContent='';b.disabled=true;
-    api('app/login',{code:'APP-'+inp.value,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);return api('app/me').then(function(m){strava=m.strava||strava}).catch(function(){})}).then(function(){start()})
+    api('app/login',{code:'APP-'+inp.value,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);return api('app/me').then(function(m){strava=m.strava||strava;access=m.access||null}).catch(function(){})}).then(function(){start()})
       .catch(function(e){b.disabled=false;er.textContent=(e instanceof TypeError)?t('net_err'):(/invalide|desactiv/i.test(e.message)?t('code_bad'):e.message)});
   }
 }
@@ -157,7 +157,10 @@ function stravaBack(){
   try{history.replaceState(null,'','/app/')}catch(e){}
   if(k)setTimeout(function(){toast(t(k))},400);
 }
+var access=null;
+function expBanner(){var o=document.getElementById('axb');if(o)o.remove();if(!access||access.days_left>7||access.days_left<0)return;var b=document.createElement('div');b.id='axb';b.style.cssText='position:fixed;left:8px;right:8px;top:8px;z-index:60;background:#f5c542;color:#1a1a1a;padding:10px 14px;border-radius:10px;font-size:14px;display:flex;gap:10px;align-items:center;justify-content:space-between';b.innerHTML='<span></span><button type="button" style="background:none;border:0;font-size:18px;cursor:pointer">×</button>';b.firstChild.textContent=t('ax_warn').replace('{n}',access.days_left);b.lastChild.onclick=function(){b.remove()};document.body.appendChild(b)}
 function start(){
+  expBanner();
   document.documentElement.lang=lang;
   if(!user)return gate();
   if(!user.complete)return onboarding();
@@ -170,5 +173,5 @@ function start(){
 }
 window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();deferred=e});
 if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js',{scope:'/app/'}).catch(function(){})})}
-api('app/me').then(function(d){user=d.user;strava=d.strava||strava;if(user&&user.lang&&!localStorage.getItem('hc_app_lang')&&LANGS.indexOf(user.lang)>=0)setLang(user.lang);start()}).catch(function(){user=null;gate()});
+api('app/me').then(function(d){user=d.user;strava=d.strava||strava;access=d.access||null;if(user&&user.lang&&!localStorage.getItem('hc_app_lang')&&LANGS.indexOf(user.lang)>=0)setLang(user.lang);start()}).catch(function(){user=null;gate()});
 })();

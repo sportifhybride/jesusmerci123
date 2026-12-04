@@ -605,6 +605,8 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_app_records_user ON app_records(user_id)",
   "CREATE TABLE IF NOT EXISTS app_users (id INTEGER PRIMARY KEY AUTOINCREMENT, prenom TEXT, age INTEGER, sexe TEXT, poids REAL, taille REAL, objectif TEXT, niveau TEXT, lang TEXT, parent_ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)",
   "CREATE TABLE IF NOT EXISTS app_codes (code TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0, user_id INTEGER)",
+  "ALTER TABLE app_codes ADD COLUMN months INTEGER",
+  "ALTER TABLE app_codes ADD COLUMN expires_at TEXT",
   "CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, prenom TEXT NOT NULL, nom TEXT NOT NULL, tel TEXT, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL, FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE)",
@@ -656,7 +658,7 @@ async function appUser(request, env) {
   if (!raw || !/^[0-9a-f]{64}$/.test(raw)) return null;
   return await env.DB.prepare(
     `SELECT u.id, u.prenom, u.age, u.sexe, u.poids, u.taille, u.objectif, u.niveau, u.lang, u.parent_ok, u.share, u.prefs FROM app_sessions s JOIN app_users u ON u.id = s.user_id
-     JOIN app_codes c ON c.user_id = u.id AND c.revoked = 0
+     JOIN app_codes c ON c.user_id = u.id AND c.revoked = 0 AND (c.expires_at IS NULL OR c.expires_at > datetime('now'))
      WHERE s.token_hash = ? AND s.expires_at > datetime('now')`).bind(await sha256hex(raw)).first();
 }
 const publicApp = (u) => ({ prenom: u.prenom || '', age: u.age || null, sexe: u.sexe || '', poids: u.poids || null, taille: u.taille || null, objectif: u.objectif || '', niveau: u.niveau || '', lang: u.lang || '', parent_ok: !!u.parent_ok, share: u.share !== 0, prefs: parsePrefs(u.prefs), complete: !!(u.prenom && u.age && u.poids && u.taille) });
@@ -666,13 +668,15 @@ async function appLogin(request, env) {
   const key = 'ap:' + ip;
   if (await tooManyFails(env, key, 10)) throw new HttpError(429, 'Trop d’essais. Reessaie dans 15 minutes.');
   const code = normAppCode(b.code);
-  const row = code ? await env.DB.prepare('SELECT code, revoked, user_id FROM app_codes WHERE code = ?').bind(code).first() : null;
+  const row = code ? await env.DB.prepare('SELECT code, revoked, user_id, months, expires_at FROM app_codes WHERE code = ?').bind(code).first() : null;
   if (!row || row.revoked) { await addFail(env, key); throw new HttpError(401, 'Code invalide ou desactive.'); }
+  if (row.expires_at && row.expires_at <= new Date().toISOString().replace('T', ' ').slice(0, 19)) throw new HttpError(401, 'Ton acces a expire. Contacte Victor pour le prolonger.');
   let userId = row.user_id;
   if (!userId) {
     const r = await env.DB.prepare('INSERT INTO app_users (lang) VALUES (?)').bind(['fr', 'en', 'es'].includes(b.lang) ? b.lang : 'fr').run();
     userId = r.meta.last_row_id;
     await env.DB.prepare("UPDATE app_codes SET user_id = ?, used_at = datetime('now') WHERE code = ? AND user_id IS NULL").bind(userId, code).run();
+    if (row.months) await env.DB.prepare("UPDATE app_codes SET expires_at = datetime('now', '+' || ? || ' months') WHERE code = ? AND expires_at IS NULL").bind(row.months, code).run();
     const chk = await env.DB.prepare('SELECT user_id FROM app_codes WHERE code = ?').bind(code).first();
     if (chk.user_id !== userId) { await env.DB.prepare('DELETE FROM app_users WHERE id = ?').bind(userId).run(); userId = chk.user_id; }
   }
@@ -685,7 +689,8 @@ async function appMe(request, env) {
   const u = await appUser(request, env);
   if (!u) return json({ user: null });
   const st = await env.DB.prepare('SELECT last_sync FROM app_strava WHERE user_id = ?').bind(u.id).first();
-  return json({ user: publicApp(u), strava: { ready: stravaReady(env), connected: !!st, last_sync: st ? st.last_sync : null } });
+  const ac = await env.DB.prepare("SELECT expires_at, CAST(julianday(expires_at) - julianday('now') AS INTEGER) AS days_left FROM app_codes WHERE user_id = ? AND revoked = 0 AND expires_at IS NOT NULL ORDER BY expires_at DESC LIMIT 1").bind(u.id).first();
+  return json({ access: ac ? { expires_at: ac.expires_at, days_left: ac.days_left } : null, user: publicApp(u), strava: { ready: stravaReady(env), connected: !!st, last_sync: st ? st.last_sync : null } });
 }
 /* ---------- nutrition : repas et poids ---------- */
 async function appNutri(request, env) {
@@ -1258,7 +1263,7 @@ async function adminAppCodes(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
   const { results } = await env.DB.prepare(
-    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
+    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, c.months, c.expires_at, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
   return json({ codes: results });
 }
 async function adminAppCodeNew(request, env) {
@@ -1266,7 +1271,9 @@ async function adminAppCodeNew(request, env) {
   await checkAdmin(env, b.key);
   for (let i = 0; i < 6; i++) {
     const c = genAppCode();
-    try { await env.DB.prepare('INSERT INTO app_codes (code, note) VALUES (?, ?)').bind(c, clean(b.note, 100) || null).run(); return json({ ok: true, code: c }); }
+    const months = [1, 6, 12].includes(Number(b.months)) ? Number(b.months) : null;
+    const until = /^\d{4}-\d{2}-\d{2}$/.test(String(b.until || '')) ? b.until + ' 23:59:59' : null;
+    try { await env.DB.prepare('INSERT INTO app_codes (code, note, months, expires_at) VALUES (?, ?, ?, ?)').bind(c, clean(b.note, 100) || null, until ? null : months, until).run(); return json({ ok: true, code: c }); }
     catch (e) { /* collision improbable */ }
   }
   throw new Error('code non genere');
