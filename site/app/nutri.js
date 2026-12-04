@@ -159,17 +159,30 @@ function openAdd(kind){
     var viaPhoto=function(){shrink(f).then(photo).catch(function(){status(t('sc_badimg'),true)})};
     if(!bc)return viaPhoto();
     scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({barcode:bc})}).then(apply).catch(function(){viaPhoto()})})};
-  var mic=$('ndmic'),SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null;
+  var mic=$('ndmic'),SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null,listening=false;
   if(mic)mic.onclick=function(){
     var dd=$('ndesc');dd.hidden=false;
     if(!SR){status(t('vo_none'),true);$('ndt').focus();return}
-    if(rec){rec.stop();return}
-    var R=new SR(),lg=A.lang();R.lang=lg==='en'?'en-US':lg==='es'?'es-ES':'fr-FR';R.interimResults=true;R.continuous=false;R.maxAlternatives=1;rec=R;
-    var lab=$('ndmict');lab.textContent=t('vo_stop');status(t('vo_listen'));
-    R.onresult=function(e){var s='';for(var i=0;i<e.results.length;i++)s+=e.results[i][0].transcript;$('ndt').value=s};
-    R.onerror=function(e){status(e.error==='not-allowed'||e.error==='service-not-allowed'?t('vo_deny'):(e.error==='no-speech'?t('vo_nospeech'):t('vo_err')),true)};
-    R.onend=function(){rec=null;var l=$('ndmict');if(l)l.textContent=t('vo_btn');var ta=$('ndt');if(ta&&ta.value.trim().length>=3&&!$('nsc').style.color.match(/255/)){$('ndgo').click()}};
-    try{R.start()}catch(x){rec=null;status(t('vo_err'),true)}
+    if(listening||rec){
+      /* arret demande par la personne : on stoppe, et on force la fin si le navigateur ne repond pas */
+      var R0=rec;listening=false;status(t('vo_stopping'));
+      try{R0&&R0.stop()}catch(x){}
+      setTimeout(function(){if(rec===R0&&R0){try{R0.abort()}catch(x){}if(R0.__fin)R0.__fin()}},600);
+      return;
+    }
+    var R=new SR(),lg=A.lang(),base=$('ndt').value.trim(),done=false;
+    R.lang=lg==='en'?'en-US':lg==='es'?'es-ES':'fr-FR';R.interimResults=true;R.continuous=false;R.maxAlternatives=1;rec=R;listening=true;
+    var lab=$('ndmict');lab.textContent=t('vo_stop');mic.classList.add('rec');mic.style.borderColor='#ff5a66';mic.style.color='#ff7b85';status(t('vo_listen'));
+    function fin(){
+      if(done)return;done=true;listening=false;rec=null;mic.classList.remove('rec');mic.style.borderColor='';mic.style.color='';
+      var l=$('ndmict');if(l)l.textContent=t('vo_btn');
+      var ta=$('ndt');if(ta&&ta.value.trim().length>=3&&!R.__err){var g=$('ndgo');if(g)g.click()}
+    }
+    R.__fin=fin;
+    R.onresult=function(e){var x='';for(var i=0;i<e.results.length;i++)x+=e.results[i][0].transcript;var ta=$('ndt');if(ta){ta.value=(base?base+' ':'')+x;ta.scrollTop=ta.scrollHeight}status(t('vo_listen')+' « '+x+' »')};
+    R.onerror=function(e){R.__err=1;status(e.error==='not-allowed'||e.error==='service-not-allowed'?t('vo_deny'):(e.error==='no-speech'?t('vo_nospeech'):(e.error==='aborted'?t('vo_stopped'):t('vo_err'))),e.error!=='aborted')};
+    R.onend=fin;
+    try{R.start()}catch(x){R.__err=1;fin();status(t('vo_err'),true)}
   };
   var db=$('ndbtn');if(db)db.onclick=function(){$('ndesc').hidden=!$('ndesc').hidden;if(!$('ndesc').hidden)$('ndt').focus()};
   var dg=$('ndgo');if(dg)dg.onclick=function(){var v=$('ndt').value.trim();if(v.length<3)return status(t('sc_desc_l'),true);var go=function(){return scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({text:v})})};wrap(go(),go)};

@@ -26,7 +26,7 @@ function today(){return new Date().toISOString().slice(0,10)}
 
 var TOOLS=[
  {id:'rm',ic:'train',c:'#ff5a66',t:'tl_rm',d:'tl_rm_d'},
- {id:'ld',ic:'scale',c:'#c98aff',t:'tl_ld',d:'tl_ld_d'},
+ {id:'vbt',ic:'bolt',c:'#c98aff',t:'tl_vbt',d:'tl_vbt_d'},
  {id:'run',ic:'run',c:'#35ff84',t:'tl_run',d:'tl_run_d'},
  {id:'hr',ic:'heart',c:'#42b8ff',t:'tl_hr',d:'tl_hr_d'},
  {id:'nu',ic:'food',c:'#ffb43a',t:'tl_nu',d:'tl_nu_d'},
@@ -59,20 +59,9 @@ function rmTool(){
     };
   }};
 }
-/* ---------- Charges et disques ---------- */
-function ldTool(){
-  return {html:back()+head('tl_ld')+field('rm',t('ld_rm'),'number','')+'<div class="row2">'+field('r',t('reps'),'number','5','min="1" max="30"')+sel('rpe',t('rpe'),rpeOpts(false),'8')+'</div>'+sel('bar',t('ld_bar'),[[20,t('ld_bar20')],[15,t('ld_bar15')],[10,t('ld_bar10')]],20)
-   +'<button class="btn" id="calc" type="button">'+esc(t('calc'))+'</button><div class="err" id="err"></div><div id="out"></div>',
-  bind:function(){
-    $('calc').onclick=function(){
-      $('err').textContent='';var rm=num('rm'),r=num('r'),rpe=parseFloat($('rpe').value),bar=parseFloat($('bar').value);
-      if(!(rm>0&&rm<=1000)||!(r>=1&&r<=30)||Math.floor(r)!==r){$('err').textContent=t('err_num');out('');return}
-      var raw=M.loadFor(rm,r,rpe),w=Math.max(bar,M.round(raw,2.5)),p=M.plates(w,bar),pc=p.total/rm*100;
-      var plates=p.plates.length?p.plates.map(function(x){return '<span class="plate">'+fmt(x,x%1?2:0)+'</span>'}).join(''):'<span class="muted">'+esc(w<=bar?t('ld_empty'):t('ld_none'))+'</span>';
-      out('<div class="card" style="text-align:center"><div class="muted small">'+esc(t('ld_res'))+' · '+r+' × RPE '+fmt(rpe,1)+'</div><div class="big">'+fmt(p.total,2).replace(/,00$|\.00$/,'')+' <small>kg</small></div><div class="muted small">≈ '+fmt(pc,0)+' % · '+esc(p.exact?t('ld_exact'):t('ld_near'))+' ('+esc(t('ld_round'))+')</div></div>'
-       +'<h2>'+esc(t('ld_plates'))+'</h2><div class="plates">'+plates+'</div>');
-    };
-  }};
+/* ---------- Qwik VBT (application partenaire) ---------- */
+function vbtTool(){
+  return {html:back()+head('tl_vbt')+'<div class="card"><p style="margin:0 0 10px">'+esc(t('vbt_p'))+'</p><a class="btn" target="_blank" rel="noopener" href="https://apps.apple.com/us/app/qwik-vbt/id1660094818" style="display:flex;margin-bottom:8px">'+esc(t('vbt_ios'))+'</a><a class="btn alt" target="_blank" rel="noopener" href="https://play.google.com/store/apps/details?id=com.zopfi.qwik_vbt" style="display:flex">'+esc(t('vbt_and'))+'</a></div><p class="small muted">'+esc(t('vbt_note'))+'</p>',bind:function(){}};
 }
 /* ---------- Course ---------- */
 function paceRows(vd){
@@ -187,6 +176,6 @@ function planTool(){
     };
   }};
 }
-var MAP={rm:rmTool,ld:ldTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool,rrun:function(){return window.HC_RECORDS.tool()}};
+var MAP={rm:rmTool,vbt:vbtTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool,rrun:function(){return window.HC_RECORDS.tool()}};
 window.HC_TOOLS={menu:menu,open:function(id){return MAP[id]()},head:head,back:back};
 })();
