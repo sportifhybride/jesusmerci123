@@ -1,3 +1,4 @@
+import { FOODS, FOOD_KEYS } from '../../foods.js';
 /* Serveur du site Hybride Coaching (Cloudflare Pages Functions + base D1)
    Toutes les routes commencent par /api/ . La base de donnees est liee sous le nom DB. */
 
@@ -857,11 +858,76 @@ function scaleOff(o, g) {
   for (const [key, mx] of Object.entries(MICROS)) { const v = n(o.base[key], mx); if (v > 0) extra[key] = v; }
   return { kcal: Math.round(o.base.kcal * k), p: n(o.base.p, 500), c: n(o.base.c, 800), f: n(o.base.f, 500), extra };
 }
+const MICRO_IDX = { fiber: 5, sugar: 6, sodium: 7, potassium: 8, calcium: 9, iron: 10, vitc: 11 };
+function detailPrompt(subject, hint) {
+  return 'You are a world-class sports dietitian and food analyst. Analyse ' + subject + '. Work like this: (1) List EVERY distinct food and drink, one item each: separate the pasta/rice/potatoes, the sauce, the meat/fish/eggs, each vegetable, cheese on top, bread, spreads, dressing, and the cooking fat (oil or butter) when the dish looks cooked, fried, glossy or creamy. Also list drinks. For branded or packaged products identify brand and product. (2) Estimate the weight in grams of each item AS SERVED (cooked weight), using visual cues: a standard dinner plate is about 26 cm wide, a deep plate 22 cm, a fork 19 cm, a soup spoon 15 ml, a can 330 ml, a fist is about 250 ml. Typical portions: cooked pasta or rice 150-350 g, chicken breast 120-200 g, a steak 150-250 g, 1 egg 55 g, 1 slice of bread 30 g, a tablespoon of oil 13 g. Do not under-estimate sauces, oils, cheese and dressings. (3) For each item give "key" = the closest key from this list, or "" if none fits: ' + FOOD_KEYS.join(', ') + '. When key is "" you MUST give kcal100, p100, c100, f100 (per 100 g, real values). ' + (hint ? 'The person says: "' + hint + '". Trust the quantities and ingredients they give over your own visual guess. ' : '') + 'Reply with ONLY one JSON object, no other text: {"dish":"short dish name in French","confidence":0.0,"items":[{"n":"food name in French","key":"","g":0,"kcal100":0,"p100":0,"c100":0,"f100":0}]} . confidence is between 0 and 1. Only if nothing edible is visible, reply {"error":"no_food"}.';
+}
+const num = (v, mx) => Math.max(0, Math.min(mx, Number(String(v).replace(',', '.')) || 0));
+/* transforme la reponse detaillee (aliments + grammes) en valeurs precises via la base d'aliments */
+function buildFromItems(j) {
+  if (!j || !Array.isArray(j.items)) return null;
+  const items = [];
+  for (const it of j.items.slice(0, 14)) {
+    const g = Math.round(num(it && it.g, 1500));
+    const name = clean(it && it.n, 40);
+    if (!(g >= 1) || !name) continue;
+    const key = String((it && it.key) || '').trim();
+    const db = FOODS[key];
+    let k, p, c, f, x = {};
+    if (db) {
+      [k, p, c, f] = [db[1], db[2], db[3], db[4]];
+      for (const [mk, ix] of Object.entries(MICRO_IDX)) if (db[ix] > 0) x[mk] = db[ix];
+    } else {
+      p = num(it.p100, 100); c = num(it.c100, 100); f = num(it.f100, 100);
+      const e = 4 * p + 4 * c + 9 * f;
+      k = num(it.kcal100, 900);
+      if (!(k > 0) || (e > 20 && Math.abs(k - e) / e > 0.3 && !(e < 30))) k = Math.round(e);
+      if (!(k > 0)) continue;
+    }
+    items.push({ n: name, g, k: Math.round(k * 10) / 10, p, c, f, x });
+  }
+  if (!items.length) return null;
+  const conf = Math.max(0, Math.min(1, Number(j.confidence) || 0.6));
+  return { name: clean(j.dish, 40) || 'Repas', items, conf };
+}
+function totalsOf(items) {
+  const t = { kcal: 0, p: 0, c: 0, f: 0 }, x = {};
+  for (const it of items) {
+    const m = it.g / 100;
+    t.kcal += it.k * m; t.p += it.p * m; t.c += it.c * m; t.f += it.f * m;
+    for (const [mk, v] of Object.entries(it.x || {})) x[mk] = (x[mk] || 0) + v * m;
+  }
+  const r1 = (v) => Math.round(v * 10) / 10, extra = {};
+  for (const [mk, mx] of Object.entries(MICROS)) { const v = Math.min(mx, r1(x[mk] || 0)); if (v > 0) extra[mk] = v; }
+  return { kcal: Math.round(t.kcal), p: r1(t.p), c: r1(t.c), f: r1(t.f), extra };
+}
+/* deux modeles en parallele : on moyenne les grammes des aliments reconnus par les deux */
+async function detailedAnalysis(env, ask, image) {
+  const user = (c) => [{ role: 'user', content: c }];
+  const content = image ? [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: image } }] : ask;
+  const models = image ? ['@cf/google/gemma-3-12b-it', '@cf/meta/llama-4-scout-17b-16e-instruct'] : ['@cf/google/gemma-3-12b-it', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
+  const run = async (model) => {
+    try { return buildFromItems(jsonFromText(aiText(await env.AI.run(model, { messages: user(content), max_tokens: 1400 })))); }
+    catch (e) { console.error('detail', model, e && e.message); return null; }
+  };
+  const [a, b] = await Promise.all(models.map(run));
+  if (a && b) {
+    const byName = (it) => String(it.n).toLowerCase();
+    for (const it of a.items) {
+      const m = b.items.find((x) => byName(x) === byName(it) || (x.k === it.k && x.p === it.p && x.f === it.f));
+      if (m && m.g > 0 && it.g > 0 && Math.max(m.g, it.g) / Math.min(m.g, it.g) < 2.5) it.g = Math.round((it.g + m.g) / 2);
+    }
+    a.conf = (a.conf + b.conf) / 2;
+    return a;
+  }
+  return a || b;
+}
 async function appMealScan(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const ct = request.headers.get('content-type') || '';
   let image = '', text = '';
+  const hint = clean(new URL(request.url).searchParams.get('hint') || '', 300);
   if (ct.includes('application/json')) {
     const b = await readBody(request);
     const bc = String(b.barcode || '').replace(/\D/g, '');
@@ -896,6 +962,11 @@ async function appMealScan(request, env) {
     : [['@cf/google/gemma-3-12b-it', { messages: vis(ask), max_tokens: 800 }],
        ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: vis(ask), max_tokens: 800 }],
        ['@cf/meta/llama-3.1-8b-instruct', { messages: vis(ask), max_tokens: 800 }]];
+  const det = await detailedAnalysis(env, detailPrompt(image ? 'the meal, food, drink or product in the photo' : 'the meal described by the person (it may be dictated, so ignore small speech mistakes): "' + text + '"', image ? hint : ''), image);
+  if (det) {
+    const tt = totalsOf(det.items);
+    if (tt.kcal > 0) return json({ ok: true, name: det.name, kcal: tt.kcal, p: tt.p, c: tt.c, f: tt.f, extra: tt.extra, items: det.items, conf: det.conf });
+  }
   const j = await aiJson(env, tries);
   if (!j) throw new HttpError(502, SCAN_FAIL);
   if (j.error) throw new HttpError(422, image ? 'Aucun aliment reconnu. Rapproche-toi, ou dicte / decris ce que tu manges.' : 'Aucun aliment reconnu dans ta description.');

@@ -114,8 +114,8 @@ function homeCard(){
   return '<div class="sechead"><h2>'+esc(t('hn_nutri'))+'</h2></div><button class="card hcard" type="button" data-go="nutri" style="color:inherit"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-family:var(--disp);font-size:26px">'+Math.round(s.kcal)+' <small class="muted">/ '+tg.kcal+' kcal</small></b><span class="pill">'+esc(t('hn_add'))+'</span></div><div class="pb" style="--w:'+(p*100).toFixed(0)+'%"><i></i></div><div class="small muted" style="margin-top:10px">'+ic('food',14)+' '+t('wa_title')+' : '+T().nf(waterTotal(today())/1000,2)+' / '+T().nf(waterTarget()/1000,2)+' L</div></button>';
 }
 function closeSheet(){if(sheet){sheet.close();sheet=null}}
-function scanFetch(init){
-  return fetch('/api/app/meal-scan',Object.assign({method:'POST',credentials:'same-origin'},init)).then(function(r){return r.json().catch(function(){return{error:'?'}}).then(function(d){if(!r.ok)throw new Error(d.error||'?');return d})});
+function scanFetch(init,hint){
+  return fetch('/api/app/meal-scan'+(hint?'?hint='+encodeURIComponent(String(hint).slice(0,300)):''),Object.assign({method:'POST',credentials:'same-origin'},init)).then(function(r){return r.json().catch(function(){return{error:'?'}}).then(function(d){if(!r.ok)throw new Error(d.error||'?');return d})});
 }
 function readBarcode(file){
   if(!('BarcodeDetector' in window)||!window.createImageBitmap)return Promise.resolve(null);
@@ -146,8 +146,15 @@ function openAdd(kind){
   function status(m,err){var e=$('nsc');if(e){e.textContent=m;e.style.color=err?'#ff7b85':'var(--mut)'}}
   function apply(r){
     $('nl').value=r.name||'';$('nk').value=Math.round(r.kcal)||'';$('np').value=r.p||'';$('nc').value=r.c||'';$('nf').value=r.f||'';extra=r.extra||{};
-    $('nit').textContent=(r.items&&r.items.length)?r.items.map(function(i){return i.n+(i.g?' '+Math.round(i.g)+' g':'')}).join(' · '):'';
-    $('nmi').textContent=Object.keys(extra).length?microsLine(extra):'';status(t('sc_done'));
+    var its=(r.items&&r.items.length&&r.items[0].k!==undefined)?r.items:null;
+    if(its){
+      var MK=['fiber','sugar','sodium','potassium','calcium','iron','vitc'];
+      $('nit').innerHTML='<div class="lbl" style="margin-bottom:6px">'+esc(t('sc_items'))+'</div>'+its.map(function(i,ix){return '<div class="kv" style="align-items:center"><span>'+esc(i.n)+'</span><b><input type="number" inputmode="numeric" min="0" max="1500" data-ig="'+ix+'" value="'+Math.round(i.g)+'" style="width:76px;text-align:right"> g</b></div>'}).join('');
+      var recompute=function(){var T={k:0,p:0,c:0,f:0},X={};its.forEach(function(i){var m=(parseFloat(i.g)||0)/100;T.k+=i.k*m;T.p+=i.p*m;T.c+=i.c*m;T.f+=i.f*m;MK.forEach(function(k){if(i.x&&i.x[k])X[k]=(X[k]||0)+i.x[k]*m})});
+        var r1=function(v){return Math.round(v*10)/10};$('nk').value=Math.round(T.k)||'';$('np').value=r1(T.p)||'';$('nc').value=r1(T.c)||'';$('nf').value=r1(T.f)||'';extra={};MK.forEach(function(k){if(X[k]>0)extra[k]=r1(X[k])});$('nmi').textContent=Object.keys(extra).length?microsLine(extra):''};
+      $('nit').oninput=function(e){var el=e.target.closest('[data-ig]');if(!el)return;its[+el.dataset.ig].g=parseFloat(el.value)||0;recompute()};
+    }else $('nit').textContent=(r.items&&r.items.length)?r.items.map(function(i){return i.n+(i.g?' '+Math.round(i.g)+' g':'')}).join(' · '):'';
+    $('nmi').textContent=Object.keys(extra).length?microsLine(extra):'';status(r.conf!==undefined&&r.conf<0.5?t('sc_unsure'):t('sc_done'));
     var gw=$('ngw');if(gw){gw.hidden=!r.per100;if(r.per100){$('ngr').value=Math.round(r.grams||100);$('ngr').oninput=function(){var g=parseFloat($('ngr').value)||0,k=g/100,P=r.per100,m=function(v){return Math.round(v*k*10)/10};$('nk').value=Math.round(P.kcal*k)||'';$('np').value=m(P.p)||'';$('nc').value=m(P.c)||'';$('nf').value=m(P.f)||'';extra={};Object.keys(P.extra||{}).forEach(function(x){extra[x]=m(P.extra[x])});$('nmi').textContent=Object.keys(extra).length?microsLine(extra):''}}}
   }
   function wrap(p,again){status(t('sc_wait'));var b=$('nsave');b.disabled=true;p.then(apply).catch(function(x){
@@ -155,7 +162,7 @@ function openAdd(kind){
       status((x instanceof TypeError)?t('net_err'):x.message+' '+t('sc_alt'),true);var dd=$('ndesc');if(dd)dd.hidden=false}).then(function(){b.disabled=false})}
   var ph=$('nph');if(ph&&auto)ph.click();
   if(ph)ph.onchange=function(){var f=ph.files&&ph.files[0];if(!f)return;status(t('sc_wait'));readBarcode(f).then(function(bc){
-    var photo=function(r){var go=function(){return scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob})};wrap(go(),go)};
+    var photo=function(r){var hint=($('ndt')||{}).value||'';var go=function(){return scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob},hint)};wrap(go(),go)};
     var viaPhoto=function(){shrink(f).then(photo).catch(function(){status(t('sc_badimg'),true)})};
     if(!bc)return viaPhoto();
     scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({barcode:bc})}).then(apply).catch(function(){viaPhoto()})})};
