@@ -86,7 +86,7 @@
     return call('/api/admin/app-users').then(function(d){
       $('suiviList').innerHTML='<table class="orders-table" style="width:100%"><thead><tr><th>Prénom</th><th>Âge</th><th>Objectif</th><th>Dernière activité</th><th>Séances (30 j)</th><th>Repas (7 j)</th><th></th></tr></thead><tbody>'+(d.users.map(function(u){
         if(u.share===false)return '<tr><td>'+esc(u.prenom)+'</td><td colspan="5" class="muted">Privé : la personne ne partage pas son suivi</td><td></td></tr>';
-        return '<tr><td><b>'+esc(u.prenom)+'</b></td><td>'+esc(u.age||'-')+'</td><td>'+esc(OBJ[u.objectif]||'-')+(u.niveau?' · '+esc(NIV[u.niveau]||''):'')+'</td><td>'+esc(fd(u.last_day))+'</td><td>'+u.n_workouts+'</td><td>'+u.n_meals+'</td><td><button data-su="'+u.id+'">Voir</button></td></tr>';
+        return '<tr><td><b>'+esc(u.prenom)+'</b></td><td>'+esc(u.age||'-')+'</td><td>'+esc(String(u.objectif||'').split(',').filter(Boolean).map(function(o){return OBJ[o]||o}).join(', ')||'-')+(u.niveau?' · '+esc(NIV[u.niveau]||''):'')+'</td><td>'+esc(fd(u.last_day))+'</td><td>'+u.n_workouts+'</td><td>'+u.n_meals+'</td><td><button data-su="'+u.id+'">Voir</button></td></tr>';
       }).join('')||'<tr><td colspan="7" class="muted">Personne n\'a encore rempli son profil.</td></tr>')+'</tbody></table>';
     });
   }
@@ -104,7 +104,7 @@
         if(e.kind==='meal'){o.kcal+=e.kcal||0;o.p+=e.p||0;o.c+=e.c||0;o.f+=e.f||0;var m=e.label+' ('+Math.round(e.kcal)+' kcal)';if(e.extra){try{var x=JSON.parse(e.extra);m+=' ['+Object.keys(x).map(function(k){return k+' '+x[k]}).join(', ')+']'}catch(z){}}o.meals.push(m)}
         else if(e.kind==='water')o.water+=e.value||0;else if(e.kind==='sleep')o.sleep=e.value});
       var wt=N.filter(function(e){return e.kind==='weight'}).reverse();
-      var h='<button id="suBack">← Retour</button><h3 style="margin:14px 0 4px">'+esc(u.prenom)+(u.age?', '+esc(u.age)+' ans':'')+'</h3><p class="muted">'+esc(OBJ[u.objectif]||'Objectif non précisé')+(u.niveau?' · '+esc(NIV[u.niveau]||''):'')+' · '+esc(u.taille||'-')+' cm · '+esc(u.poids||'-')+' kg</p>';
+      var h='<button id="suBack">← Retour</button><h3 style="margin:14px 0 4px">'+esc(u.prenom)+(u.age?', '+esc(u.age)+' ans':'')+'</h3><p class="muted">'+esc(String(u.objectif||'').split(',').filter(Boolean).map(function(o){return OBJ[o]||o}).join(', ')||'Objectif non précisé')+(u.niveau?' · '+esc(NIV[u.niveau]||''):'')+' · '+esc(u.taille||'-')+' cm · '+esc(u.poids||'-')+' kg</p>';
       h+='<h4>Poids</h4>'+(wt.length?spark(wt.map(function(e){return e.value}))+'<p class="muted">'+wt.slice(-8).map(function(e){return fd(e.day)+' : '+r1(e.value)+' kg'}).join(' · ')+'</p>':'<p class="muted">Aucune pesée.</p>');
       h+='<h4>Séances récentes</h4><table class="orders-table" style="width:100%"><thead><tr><th>Date</th><th>Type</th><th>Titre</th><th>Durée</th><th>Effort</th><th>Détail</th></tr></thead><tbody>'+(W.slice(0,25).map(function(w){
         var det='';if(w.kind==='run'&&w.data&&w.data.dist_m)det=r1(w.data.dist_m/1000)+' km';else if(w.kind==='other'&&w.data&&w.data.sport)det=String(w.data.sport)+(w.data.kcal?' · '+w.data.kcal+' kcal':'');else if(w.data&&w.data.exercises)det=w.data.exercises.map(function(x){return x.name+' '+(x.sets||[]).filter(function(s){return s.done!==false}).map(function(s){return (s.kg||0)+'×'+(s.reps||0)}).join(' ')}).join(' / ');

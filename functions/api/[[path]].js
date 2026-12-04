@@ -1169,7 +1169,7 @@ async function appProfile(request, env) {
   if (!(taille >= 120 && taille <= 230)) throw new HttpError(400, 'Taille invalide.');
   const pick = (v, list) => (list.includes(v) ? v : '');
   await env.DB.prepare(`UPDATE app_users SET prenom = ?, age = ?, sexe = ?, poids = ?, taille = ?, objectif = ?, niveau = ?, lang = ?, parent_ok = ?, updated_at = datetime('now') WHERE id = ?`)
-    .bind(prenom, age, pick(b.sexe, ['h', 'f', 'x']), poids, taille, pick(b.objectif, ['force', 'muscle', 'perte', 'course', 'forme']), pick(b.niveau, ['debutant', 'intermediaire', 'avance']), pick(b.lang, ['fr', 'en', 'es']) || 'fr', age < 18 ? 1 : 0, u.id).run();
+    .bind(prenom, age, pick(b.sexe, ['h', 'f', 'x']), poids, taille, [...new Set(String(b.objectif || '').split(',').map((x) => x.trim()).filter((x) => ['force', 'muscle', 'perte', 'course', 'forme'].includes(x)))].slice(0, 3).join(','), pick(b.niveau, ['debutant', 'intermediaire', 'avance']), pick(b.lang, ['fr', 'en', 'es']) || 'fr', age < 18 ? 1 : 0, u.id).run();
   const n = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok, share, prefs FROM app_users WHERE id = ?').bind(u.id).first();
   return json({ ok: true, user: publicApp(n) });
 }

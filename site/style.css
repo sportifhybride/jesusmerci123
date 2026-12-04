@@ -761,3 +761,4 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .qopts button[aria-pressed=true],.qopts button.on{border-color:var(--green);background:#10241a}
 .quizbox{display:flex;flex-direction:column}.qback{order:99;align-self:flex-start}.qres:not(.qlast) .qreset{display:none}.qsec{margin-top:26px;padding-top:22px;border-top:1px solid #2c3a36}.qcomp{color:var(--green)}
 .qnext:disabled{opacity:.4;cursor:not-allowed}
+.inst ol,.inst ul{padding-left:22px;margin:0 0 18px}.inst li{margin:0 0 10px;line-height:1.55}.inst ol li::marker{color:var(--green);font-weight:800}.inst h3{margin:22px 0 6px}.inst .btn{display:inline-block;margin-top:10px}

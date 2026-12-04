@@ -19,7 +19,7 @@ function target(){
   var u=A.user()||{},w=+u.poids||70,h=+u.taille||175,a=+u.age||30,minor=a<18,sx=u.sexe,pf=prefs(),bf=lastBF(),bmr,method;
   if(bf>0){bmr=370+21.6*w*(1-bf/100);method='katch'}else{bmr=10*w+6.25*h-5*a+(sx==='h'?5:sx==='f'?-161:-78);method='mifflin'}
   var tdee=bmr*1.55,tw=+pf.tw||0,goal;
-  if(minor)goal='keep';else if(tw&&tw<w-0.4)goal='cut';else if(tw&&tw>w+0.4)goal='gain';else if(tw)goal='keep';else goal=u.objectif==='perte'?'cut':u.objectif==='muscle'?'gain':'keep';
+  if(minor)goal='keep';else if(tw&&tw<w-0.4)goal='cut';else if(tw&&tw>w+0.4)goal='gain';else if(tw)goal='keep';else{var ob0=String(u.objectif||'').split(',')[0];goal=ob0==='perte'?'cut':ob0==='muscle'?'gain':'keep'}
   var delta=0,rate=0;
   if(goal==='cut'){rate=w*0.005;delta=-Math.min(tdee*0.25,rate*7700/7)}
   else if(goal==='gain'){rate=w*0.0025;delta=Math.max(150,rate*7700/7)}

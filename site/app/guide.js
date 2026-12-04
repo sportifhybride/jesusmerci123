@@ -10,6 +10,7 @@ var tour=null;
 function markDone(){var u=A.user();if(u&&u.prefs)u.prefs.guide=1;A.api('app/prefs',{prefs:{guide:1}}).then(function(d){var u2=A.user();if(u2)u2.prefs=d.prefs}).catch(function(){})}
 function maybeTour(){
   var u=A.user();if(!u||!u.complete||tour)return;
+  if(window.HC_INSTALL&&window.HC_INSTALL.needed()&&!document.querySelector('.inst')){window.HC_INSTALL.show(maybeTour);return}
   if(u.prefs&&u.prefs.guide)return;
   var i=0,o=document.createElement('div');o.className='tour';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');
   document.body.appendChild(o);tour=o;
