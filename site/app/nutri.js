@@ -117,10 +117,14 @@ function closeSheet(){if(sheet){sheet.close();sheet=null}}
 function scanFetch(init){
   return fetch('/api/app/meal-scan',Object.assign({method:'POST',credentials:'same-origin'},init)).then(function(r){return r.json().catch(function(){return{error:'?'}}).then(function(d){if(!r.ok)throw new Error(d.error||'?');return d})});
 }
+function readBarcode(file){
+  if(!('BarcodeDetector' in window)||!window.createImageBitmap)return Promise.resolve(null);
+  return createImageBitmap(file).then(function(bm){return new window.BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']}).detect(bm)}).then(function(r){var v=r&&r[0]&&String(r[0].rawValue||'').replace(/\D/g,'');return v&&v.length>=8?v:null}).catch(function(){return null});
+}
 function shrink(file){
   return new Promise(function(ok,ko){
     var img=new Image(),url=URL.createObjectURL(file);
-    img.onload=function(){var m=1024,k=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(function(b){b?ok({blob:b,url:c.toDataURL('image/jpeg',0.5)}):ko(new Error('img'))},'image/jpeg',0.82)};
+    img.onload=function(){var m=1280,k=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);c.toBlob(function(b){b?ok({blob:b,url:c.toDataURL('image/jpeg',0.5)}):ko(new Error('img'))},'image/jpeg',0.85)};
     img.onerror=function(){URL.revokeObjectURL(url);ko(new Error('img'))};img.src=url;
   });
 }
@@ -133,9 +137,9 @@ function openAdd(kind){
   else if(kind==='bodyfat')h+='<div class="field"><label for="nv">'+esc(t('bf_pct'))+'</label><input id="nv" type="number" inputmode="decimal" step="0.1" min="3" max="60" placeholder="18"></div>'+bfHelp(true);
   else if(kind==='water')h+='<div class="field"><label for="nv">'+esc(t('wa_ml'))+'</label><input id="nv" type="number" inputmode="numeric" step="50" min="50" max="5000" placeholder="330"></div>';
   if(kind!=='meal')h+='<div class="field"><label for="nd">'+esc(t('w_date'))+'</label><input id="nd" type="date" max="'+today()+'" value="'+d+'"></div>';
-  else h+='<div class="row2" style="margin-bottom:10px"><label class="btn alt sm" style="cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;width:100%">'+ic('plus',16)+' '+esc(t('sc_photo'))+'<input id="nph" type="file" accept="image/*" hidden></label><button type="button" class="btn alt sm" id="ndbtn" style="width:100%">'+esc(t('sc_describe'))+'</button></div>'
+  else h+='<div class="row2" style="margin-bottom:10px"><label class="btn alt sm" style="cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;width:100%">'+ic('plus',16)+' '+esc(t('sc_photo'))+'<input id="nph" type="file" accept="image/*" hidden></label><button type="button" class="btn alt sm" id="ndbtn" style="width:100%">'+esc(t('sc_describe'))+'</button></div><button type="button" class="btn alt sm" id="ndmic" style="width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span id="ndmict">'+esc(t('vo_btn'))+'</span></button>'
    +'<div id="ndesc" hidden><div class="field"><label for="ndt">'+esc(t('sc_desc_l'))+'</label><textarea id="ndt" rows="3" maxlength="600" placeholder="'+esc(t('sc_desc_ph'))+'"></textarea></div><button type="button" class="btn sm" id="ndgo" style="margin-bottom:10px">'+esc(t('sc_analyse'))+'</button></div>'
-   +'<div id="nsc" class="small" style="margin:0 0 10px"></div><div id="nit" class="small muted" style="margin:0 0 10px"></div>'
+   +'<div id="nsc" class="small" style="margin:0 0 10px"></div><div class="field" id="ngw" hidden><label for="ngr">'+esc(t('sc_qty'))+'</label><input id="ngr" type="number" inputmode="decimal" min="1" max="3000"></div><div id="nit" class="small muted" style="margin:0 0 10px"></div>'
    +'<div class="chips sm" id="nq">'+['bf','lu','di','sn'].map(function(k){return '<button type="button" class="chip" data-q="'+k+'">'+esc(t('q_'+k))+'</button>'}).join('')+'</div><div class="field"><label for="nl">'+esc(t('nu_name'))+'</label><input id="nl" type="text" maxlength="40"></div><div class="field"><label for="nk">'+esc(t('nu_cal'))+'</label><input id="nk" type="number" inputmode="numeric" min="0"></div><label class="lbl" style="display:block;margin:6px 0">'+esc(t('nu_macros'))+'</label><div class="row3"><input id="np" type="number" inputmode="decimal" placeholder="'+esc(t('nu_p'))+'"><input id="nc" type="number" inputmode="decimal" placeholder="'+esc(t('nu_c'))+'"><input id="nf" type="number" inputmode="decimal" placeholder="'+esc(t('nu_f'))+'"></div><div id="nmi" class="small muted" style="margin-top:10px"></div>';
   h+='<button class="btn" type="button" id="nsave" style="margin-top:14px">'+esc(kind==='meal'?t('nu_save'):t('save'))+'</button><div class="err" id="nerr"></div>';
   sheet.sh.innerHTML=h;sheet.bg.onclick=closeSheet;
@@ -144,12 +148,31 @@ function openAdd(kind){
     $('nl').value=r.name||'';$('nk').value=Math.round(r.kcal)||'';$('np').value=r.p||'';$('nc').value=r.c||'';$('nf').value=r.f||'';extra=r.extra||{};
     $('nit').textContent=(r.items&&r.items.length)?r.items.map(function(i){return i.n+(i.g?' '+Math.round(i.g)+' g':'')}).join(' · '):'';
     $('nmi').textContent=Object.keys(extra).length?microsLine(extra):'';status(t('sc_done'));
+    var gw=$('ngw');if(gw){gw.hidden=!r.per100;if(r.per100){$('ngr').value=Math.round(r.grams||100);$('ngr').oninput=function(){var g=parseFloat($('ngr').value)||0,k=g/100,P=r.per100,m=function(v){return Math.round(v*k*10)/10};$('nk').value=Math.round(P.kcal*k)||'';$('np').value=m(P.p)||'';$('nc').value=m(P.c)||'';$('nf').value=m(P.f)||'';extra={};Object.keys(P.extra||{}).forEach(function(x){extra[x]=m(P.extra[x])});$('nmi').textContent=Object.keys(extra).length?microsLine(extra):''}}}
   }
-  function wrap(p){status(t('sc_wait'));var b=$('nsave');b.disabled=true;p.then(apply).catch(function(x){status((x instanceof TypeError)?t('net_err'):x.message,true)}).then(function(){b.disabled=false})}
+  function wrap(p,again){status(t('sc_wait'));var b=$('nsave');b.disabled=true;p.then(apply).catch(function(x){
+      if(again&&!(x instanceof TypeError)&&/pas abouti/.test(x.message||'')){return wrap(again(),null)}
+      status((x instanceof TypeError)?t('net_err'):x.message+' '+t('sc_alt'),true);var dd=$('ndesc');if(dd)dd.hidden=false}).then(function(){b.disabled=false})}
   var ph=$('nph');if(ph&&auto)ph.click();
-  if(ph)ph.onchange=function(){var f=ph.files&&ph.files[0];if(!f)return;status(t('sc_wait'));shrink(f).then(function(r){wrap(scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob}))}).catch(function(){status(t('sc_badimg'),true)})};
+  if(ph)ph.onchange=function(){var f=ph.files&&ph.files[0];if(!f)return;status(t('sc_wait'));readBarcode(f).then(function(bc){
+    var photo=function(r){var go=function(){return scanFetch({headers:{'content-type':'image/jpeg'},body:r.blob})};wrap(go(),go)};
+    var viaPhoto=function(){shrink(f).then(photo).catch(function(){status(t('sc_badimg'),true)})};
+    if(!bc)return viaPhoto();
+    scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({barcode:bc})}).then(apply).catch(function(){viaPhoto()})})};
+  var mic=$('ndmic'),SR=window.SpeechRecognition||window.webkitSpeechRecognition,rec=null;
+  if(mic)mic.onclick=function(){
+    var dd=$('ndesc');dd.hidden=false;
+    if(!SR){status(t('vo_none'),true);$('ndt').focus();return}
+    if(rec){rec.stop();return}
+    var R=new SR(),lg=A.lang();R.lang=lg==='en'?'en-US':lg==='es'?'es-ES':'fr-FR';R.interimResults=true;R.continuous=false;R.maxAlternatives=1;rec=R;
+    var lab=$('ndmict');lab.textContent=t('vo_stop');status(t('vo_listen'));
+    R.onresult=function(e){var s='';for(var i=0;i<e.results.length;i++)s+=e.results[i][0].transcript;$('ndt').value=s};
+    R.onerror=function(e){status(e.error==='not-allowed'||e.error==='service-not-allowed'?t('vo_deny'):(e.error==='no-speech'?t('vo_nospeech'):t('vo_err')),true)};
+    R.onend=function(){rec=null;var l=$('ndmict');if(l)l.textContent=t('vo_btn');var ta=$('ndt');if(ta&&ta.value.trim().length>=3&&!$('nsc').style.color.match(/255/)){$('ndgo').click()}};
+    try{R.start()}catch(x){rec=null;status(t('vo_err'),true)}
+  };
   var db=$('ndbtn');if(db)db.onclick=function(){$('ndesc').hidden=!$('ndesc').hidden;if(!$('ndesc').hidden)$('ndt').focus()};
-  var dg=$('ndgo');if(dg)dg.onclick=function(){var v=$('ndt').value.trim();if(v.length<3)return status(t('sc_desc_l'),true);wrap(scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({text:v})}))};
+  var dg=$('ndgo');if(dg)dg.onclick=function(){var v=$('ndt').value.trim();if(v.length<3)return status(t('sc_desc_l'),true);var go=function(){return scanFetch({headers:{'content-type':'application/json'},body:JSON.stringify({text:v})})};wrap(go(),go)};
   sheet.sh.onclick=function(e){
     if(e.target.closest('[data-x]'))return closeSheet();
     var q=e.target.closest('[data-q]');if(q){$('nl').value=q.textContent;[].forEach.call(q.parentNode.children,function(c){c.classList.toggle('on',c===q)});return}

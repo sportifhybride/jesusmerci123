@@ -804,45 +804,104 @@ function aiText(r) {
   const c = r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content;
   return typeof c === 'string' ? c : '';
 }
+const SCAN_FAIL = "L'analyse n'a pas abouti. Prends la photo plus pres, dicte ou decris le repas.";
+function scanPrompt(subject) {
+  return 'You are an expert sports nutritionist who knows food products and brands worldwide (supermarkets, fast food, drinks, snacks, protein products, home cooking). Estimate the nutrition of ' + subject + ', for the WHOLE portion or package. Rules: if it is a branded or packaged product (chocolate bar, candy, soda or energy drink can, protein bar, yogurt, ready meal), identify brand and product and use that product\'s real nutrition label values for the standard package size (for example a can is 330 ml or 250 ml, a chocolate bar 40 to 100 g). If a nutrition label is readable, use it. If several foods or drinks are present, add them up. If quantities are unknown, assume a normal single portion. Always give your best estimate, never refuse and never ask questions. Reply with ONLY one JSON object, no other text: {"name":"short name in French","kcal":0,"p":0,"c":0,"f":0,"fiber":0,"sugar":0,"sodium":0,"potassium":0,"calcium":0,"iron":0,"vitc":0,"items":[{"n":"food or product in French","g":0}]} . Units: kcal; p, c, f, fiber, sugar in grams; sodium, potassium, calcium in mg; iron and vitc in mg. Only if there is absolutely nothing edible, reply {"error":"no_food"}.';
+}
+async function aiJson(env, tries) {
+  let last = '';
+  for (const [model, input] of tries) {
+    try {
+      const out = aiText(await env.AI.run(model, input));
+      if (out) last = out;
+      const j = jsonFromText(out);
+      if (j) return j;
+    } catch (e) { console.error('scan', model, e && e.message); }
+  }
+  if (last.length > 20) {
+    try {
+      const out = aiText(await env.AI.run('@cf/meta/llama-3.1-8b-instruct', { messages: [{ role: 'user', content: 'Convert this meal description into ONLY one JSON object {"name":"short name in French","kcal":0,"p":0,"c":0,"f":0,"fiber":0,"sugar":0,"sodium":0,"potassium":0,"calcium":0,"iron":0,"vitc":0,"items":[{"n":"food in French","g":0}]} (grams for p,c,f,fiber,sugar; mg for the rest), estimating missing numbers:\n' + last.slice(0, 1500) }], max_tokens: 600 }));
+      const j = jsonFromText(out);
+      if (j) return j;
+    } catch (e) { console.error('scan-conv', e && e.message); }
+  }
+  return null;
+}
+const offNum = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+async function offProduct(code) {
+  let r;
+  try {
+    r = await fetch('https://world.openfoodfacts.org/api/v2/product/' + code + '.json?fields=product_name,brands,quantity,serving_quantity,nutriments', { headers: { 'user-agent': 'HybrideCoaching/1.0 (sportifhybride.com)' } });
+  } catch (e) { return null; }
+  if (!r.ok) return null;
+  let d; try { d = await r.json(); } catch (e) { return null; }
+  const pr = d && d.status === 1 && d.product;
+  if (!pr || !pr.nutriments) return null;
+  const nu = pr.nutriments;
+  let kcal100 = offNum(nu['energy-kcal_100g']) || Math.round(offNum(nu['energy_100g']) / 4.184);
+  if (!(kcal100 > 0)) return null;
+  const qm = String(pr.quantity || '').replace(',', '.').match(/(\d+(?:\.\d+)?)\s*(g|ml|cl|kg|l)\b/i);
+  let grams = 0;
+  if (qm) { const u = qm[2].toLowerCase(); grams = Number(qm[1]) * (u === 'kg' || u === 'l' ? 1000 : u === 'cl' ? 10 : 1); }
+  if (!(grams > 0 && grams <= 350)) grams = offNum(pr.serving_quantity) || 100;
+  const per = (k, mult) => offNum(nu[k + '_100g']) * (mult || 1);
+  const base = { kcal: kcal100, p: per('proteins'), c: per('carbohydrates'), f: per('fat'), fiber: per('fiber'), sugar: per('sugars'), sodium: per('sodium', 1000) || per('salt', 400), potassium: per('potassium', 1000), calcium: per('calcium', 1000), iron: per('iron', 1000), vitc: per('vitamin-c', 1000) };
+  return { name: clean([pr.brands && String(pr.brands).split(',')[0], pr.product_name].filter(Boolean).join(' '), 40) || 'Produit', grams, base };
+}
+function scaleOff(o, g) {
+  const k = g / 100, n = (v, mx) => Math.max(0, Math.min(mx, Math.round(v * k * 10) / 10));
+  const extra = {};
+  for (const [key, mx] of Object.entries(MICROS)) { const v = n(o.base[key], mx); if (v > 0) extra[key] = v; }
+  return { kcal: Math.round(o.base.kcal * k), p: n(o.base.p, 500), c: n(o.base.c, 800), f: n(o.base.f, 500), extra };
+}
 async function appMealScan(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
-  if (!env.AI) throw new HttpError(503, "Le scan par intelligence artificielle n'est pas encore active.");
   const ct = request.headers.get('content-type') || '';
   let image = '', text = '';
   if (ct.includes('application/json')) {
     const b = await readBody(request);
+    const bc = String(b.barcode || '').replace(/\D/g, '');
+    if (bc) {
+      if (bc.length < 8 || bc.length > 14) throw new HttpError(400, 'Code-barres invalide.');
+      const o = await offProduct(bc);
+      if (!o) throw new HttpError(404, 'Produit introuvable dans la base. Essaie avec la photo ou decris-le.');
+      const sc = scaleOff(o, o.grams);
+      return json({ ok: true, name: o.name, kcal: sc.kcal, p: sc.p, c: sc.c, f: sc.f, extra: sc.extra, items: [{ n: o.name, g: o.grams }], source: 'barcode', grams: o.grams, per100: { kcal: o.base.kcal, p: o.base.p, c: o.base.c, f: o.base.f, extra: scaleOff(o, 100).extra } });
+    }
     text = clean(b.text, 600);
     if (text.length < 3) throw new HttpError(400, 'Decris ton repas.');
   } else if (/^image\/(jpeg|png|webp)$/.test(ct)) {
     const buf = new Uint8Array(await request.arrayBuffer());
-    if (buf.length < 500 || buf.length > 2_500_000) throw new HttpError(400, 'Photo trop lourde ou invalide.');
+    if (buf.length < 500 || buf.length > 4_000_000) throw new HttpError(400, 'Photo trop lourde ou invalide.');
     let bin = ''; for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 8192));
     image = 'data:' + ct + ';base64,' + btoa(bin);
   } else throw new HttpError(415, 'Format invalide.');
+  if (!env.AI) throw new HttpError(503, "Le scan par intelligence artificielle n'est pas encore active.");
   const day = new Date().toISOString().slice(0, 10), qk = 'scan:' + u.id + ':' + day;
   const q = await env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(qk).first();
-  if ((parseInt(q && q.value, 10) || 0) >= 30) throw new HttpError(429, 'Limite de 30 analyses par jour atteinte.');
+  if ((parseInt(q && q.value, 10) || 0) >= 40) throw new HttpError(429, 'Limite de 40 analyses par jour atteinte.');
   await env.DB.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1').bind(qk, '1').run();
-  const ask = 'You are a sports nutritionist. Estimate the nutrition of ' + (image ? 'the meal in the photo' : 'this meal: "' + text + '"') + ', for the whole portion. Reply with ONLY one JSON object, no other text: {"name":"short meal name in French","kcal":0,"p":0,"c":0,"f":0,"fiber":0,"sugar":0,"sodium":0,"potassium":0,"calcium":0,"iron":0,"vitc":0,"items":[{"n":"food in French","g":0}]} . Units: kcal, p/c/f/fiber/sugar in grams, sodium/potassium/calcium in mg, iron/vitc in mg. If there is no food, reply {"error":"no_food"}.';
-  let out = '';
+  const ask = scanPrompt(image ? 'the food, drink or product in the photo' : 'this meal described by the person (it may be dictated, so ignore small speech mistakes): "' + text + '"');
+  const vis = (content) => [{ role: 'user', content }];
+  const imgMsg = [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: image } }];
   const tries = image
-    ? [['@cf/google/gemma-3-12b-it', { messages: [{ role: 'user', content: [{ type: 'text', text: ask }, { type: 'image_url', image_url: { url: image } }] }], max_tokens: 700 }],
-       ['@cf/meta/llama-3.2-11b-vision-instruct', { messages: [{ role: 'user', content: ask }], image, max_tokens: 700 }]]
-    : [['@cf/google/gemma-3-12b-it', { messages: [{ role: 'user', content: ask }], max_tokens: 700 }],
-       ['@cf/meta/llama-3.1-8b-instruct', { messages: [{ role: 'user', content: ask }], max_tokens: 700 }]];
-  for (const [model, input] of tries) {
-    try { out = aiText(await env.AI.run(model, input)); if (jsonFromText(out)) break; } catch (e) { console.error('scan', model, e && e.message); }
-  }
-  const j = jsonFromText(out);
-  if (!j) throw new HttpError(502, "L'analyse n'a pas abouti. Reessaie ou saisis le repas a la main.");
-  if (j.error) throw new HttpError(422, 'Aucun aliment detecte sur la photo.');
+    ? [['@cf/google/gemma-3-12b-it', { messages: vis(imgMsg), max_tokens: 800 }],
+       ['@cf/meta/llama-4-scout-17b-16e-instruct', { messages: vis(imgMsg), max_tokens: 800 }],
+       ['@cf/mistralai/mistral-small-3.1-24b-instruct', { messages: vis(imgMsg), max_tokens: 800 }],
+       ['@cf/meta/llama-3.2-11b-vision-instruct', { messages: vis(ask), image, max_tokens: 800 }]]
+    : [['@cf/google/gemma-3-12b-it', { messages: vis(ask), max_tokens: 800 }],
+       ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', { messages: vis(ask), max_tokens: 800 }],
+       ['@cf/meta/llama-3.1-8b-instruct', { messages: vis(ask), max_tokens: 800 }]];
+  const j = await aiJson(env, tries);
+  if (!j) throw new HttpError(502, SCAN_FAIL);
+  if (j.error) throw new HttpError(422, image ? 'Aucun aliment reconnu. Rapproche-toi, ou dicte / decris ce que tu manges.' : 'Aucun aliment reconnu dans ta description.');
   const n = (v, mx) => Math.max(0, Math.min(mx, Math.round((Number(String(v).replace(',', '.')) || 0) * 10) / 10));
   const extra = {}; for (const [k, mx] of Object.entries(MICROS)) { const v = n(j[k], mx); if (v > 0) extra[k] = v; }
   const items = Array.isArray(j.items) ? j.items.slice(0, 12).map((i) => ({ n: clean(i && i.n, 40), g: n(i && i.g, 3000) })).filter((i) => i.n) : [];
   const p = n(j.p, 500), c = n(j.c, 800), f = n(j.f, 500);
   const kcal = n(j.kcal, 5000) || Math.round(p * 4 + c * 4 + f * 9);
-  if (!(kcal > 0)) throw new HttpError(502, "L'analyse n'a pas abouti. Reessaie ou saisis le repas a la main.");
+  if (!(kcal > 0)) throw new HttpError(502, SCAN_FAIL);
   return json({ ok: true, name: clean(j.name, 40) || 'Repas', kcal, p, c, f, extra, items });
 }
 
