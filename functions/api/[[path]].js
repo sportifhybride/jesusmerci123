@@ -608,6 +608,9 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS app_codes (code TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0, user_id INTEGER)",
   "ALTER TABLE app_codes ADD COLUMN months INTEGER",
   "ALTER TABLE app_codes ADD COLUMN expires_at TEXT",
+  "ALTER TABLE app_codes ADD COLUMN email TEXT",
+  "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0",
+  "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE app_reminders ADD COLUMN motiv TEXT",
   "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT",
   "ALTER TABLE app_reminders ADD COLUMN pending TEXT",
@@ -1042,9 +1045,30 @@ async function appPushNext(request, env) {
   const day = Math.floor(Date.now() / 86400000);
   return json({ kind: 'motiv', body: list[(day * 7 + u.id) % list.length] });
 }
+/* e-mails de relance avant l'expiration d'un code (7 jours puis 1 jour), si une adresse est renseignee et l'envoi d'e-mails configure */
+async function expiryMails(env) {
+  if (!env.RESEND_API_KEY || !env.MAIL_FROM) return 0;
+  const { results } = await env.DB.prepare(
+    `SELECT code, email, expires_at, warn7, warn1, CAST(julianday(expires_at) - julianday('now') AS REAL) AS d FROM app_codes
+     WHERE revoked = 0 AND email IS NOT NULL AND email != '' AND expires_at IS NOT NULL AND julianday(expires_at) > julianday('now') AND julianday(expires_at) - julianday('now') <= 7 AND (warn7 = 0 OR warn1 = 0) LIMIT 50`).all();
+  let n = 0;
+  for (const c of results) {
+    const last = c.d <= 1;
+    if ((last && c.warn1) || (!last && c.warn7)) continue;
+    const when = last ? 'demain' : 'dans ' + Math.max(2, Math.round(c.d)) + ' jours';
+    const r = await sendMail(env, c.email, 'Ton accès à l’appli Hybride Coaching expire ' + when,
+      'Salut,\n\nTon accès à l’application Hybride Coaching expire ' + when + ' (' + String(c.expires_at).slice(0, 10) + ').\n\nPour continuer sans perdre tes séances, ton suivi nutrition et ton historique, tu peux prolonger ton accès ici : ' + SITE + '/application\nOu m’écrire directement en message privé (@sportifhybride) ou sur WhatsApp.\n\nVictor · Hybride Coaching');
+    if (r.sent) {
+      await env.DB.prepare(last ? 'UPDATE app_codes SET warn1 = 1, warn7 = 1 WHERE code = ?' : 'UPDATE app_codes SET warn7 = 1 WHERE code = ?').bind(c.code).run();
+      n++;
+    }
+  }
+  return n;
+}
 export async function runReminders(env, now = new Date()) {
   if (!env.DB) return { sent: 0 };
   await ensureSchema(env);
+  try { await expiryMails(env); } catch (e) { console.error('expiry mails', e && e.message); }
   const { results } = await env.DB.prepare('SELECT user_id, tz, times, sub, last_sent, motiv, motiv_sent FROM app_reminders WHERE enabled = 1 AND sub IS NOT NULL').all();
   if (!results.length) return { sent: 0 };
   const v = await vapid(env);
@@ -1425,7 +1449,7 @@ async function adminAppCodes(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
   const { results } = await env.DB.prepare(
-    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, c.months, c.expires_at, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
+    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, c.months, c.expires_at, c.email, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
   return json({ codes: results });
 }
 async function adminAppCodeNew(request, env) {
@@ -1435,7 +1459,9 @@ async function adminAppCodeNew(request, env) {
     const c = genAppCode();
     const months = [1, 6, 12].includes(Number(b.months)) ? Number(b.months) : null;
     const until = /^\d{4}-\d{2}-\d{2}$/.test(String(b.until || '')) ? b.until + ' 23:59:59' : null;
-    try { await env.DB.prepare('INSERT INTO app_codes (code, note, months, expires_at) VALUES (?, ?, ?, ?)').bind(c, clean(b.note, 100) || null, until ? null : months, until).run(); return json({ ok: true, code: c }); }
+    const mail = clean(b.email, 150).toLowerCase();
+    if (mail && !validEmail(mail)) throw new HttpError(400, 'Adresse e-mail invalide.');
+    try { await env.DB.prepare('INSERT INTO app_codes (code, note, months, expires_at, email) VALUES (?, ?, ?, ?, ?)').bind(c, clean(b.note, 100) || null, until ? null : months, until, mail || null).run(); return json({ ok: true, code: c }); }
     catch (e) { /* collision improbable */ }
   }
   throw new Error('code non genere');

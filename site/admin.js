@@ -152,7 +152,7 @@
   $('csv').onclick=csv;
   document.querySelector('.admtabs').onclick=function(e){var b=e.target.closest('button');if(b)tab(b.dataset.tab)};
   $('suiviList').onclick=function(e){var b=e.target.closest('button[data-su]');if(b)showSuivi(+b.dataset.su)};
-  $('appdur').onchange=function(){$('appuntil').hidden=this.value!=='until'};$('newappcode').onclick=function(){call('/api/admin/appcode-new',{note:$('appnote').value,months:$('appdur').value==='until'?'':$('appdur').value,until:$('appdur').value==='until'?$('appuntil').value:''}).then(function(d){$('appnote').value='';toast('Code créé : '+d.code);loadAppCodes()}).catch(function(x){alert(x.message)})};
+  $('appdur').onchange=function(){$('appuntil').hidden=this.value!=='until'};$('newappcode').onclick=function(){call('/api/admin/appcode-new',{note:$('appnote').value,email:$('appmail')?$('appmail').value:'',months:$('appdur').value==='until'?'':$('appdur').value,until:$('appdur').value==='until'?$('appuntil').value:''}).then(function(d){$('appnote').value='';if($('appmail'))$('appmail').value='';toast('Code créé : '+d.code);loadAppCodes()}).catch(function(x){alert(x.message)})};
   $('appcodes').onclick=function(e){var b=e.target.closest('button[data-ac]');if(!b)return;call('/api/admin/appcode-revoke',{code:b.dataset.ac,revoked:b.dataset.rv==='1'}).then(loadAppCodes).catch(function(x){alert(x.message)})};
   $('newcode').onclick=function(){call('/api/admin/code',{note:$('note').value}).then(function(d){$('note').value='';toast('Code créé : '+d.code);loadCodes()}).catch(function(x){alert(x.message)})};
   $('rows').onclick=function(e){
