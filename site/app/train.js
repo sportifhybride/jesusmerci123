@@ -237,6 +237,7 @@ function openRun(pre){
   h+='<div class="field"><label>'+esc(t('r_time'))+'</label><div class="row3"><input id="rh" type="number" inputmode="numeric" min="0" placeholder="'+esc(t('r_h'))+'" value="'+(pre.h||'')+'"><input id="rm" type="number" inputmode="numeric" min="0" max="59" placeholder="'+esc(t('r_m'))+'" value="'+(pre.m||'')+'"><input id="rsec" type="number" inputmode="numeric" min="0" max="59" placeholder="'+esc(t('r_s'))+'" value="'+(pre.s||'')+'"></div></div>';
   h+='<div class="card flat" style="text-align:center;padding:12px"><span class="muted small">'+esc(t('r_pace'))+'</span><div class="big2" id="rpace">–<small> '+esc(t('r_min_km'))+'</small></div></div>';
   h+='<div class="lbl">'+esc(t('r_type'))+'</div><div class="chips" style="margin-bottom:14px">'+RT.map(function(k){return '<button type="button" class="chip'+(R.type===k?' on':'')+'" data-a="type" data-v="'+k+'">'+esc(t('ty_'+k))+'</button>'}).join('')+'</div>';
+  h+='<div class="field"><label for="rel">'+esc(t('r_elev'))+'</label><input id="rel" type="number" inputmode="numeric" min="0" max="10000" step="1" placeholder="0" value="'+(pre.elev!=null&&pre.elev!==''?esc(String(pre.elev)):'')+'"></div>';
   h+='<div class="field"><label for="rhr">'+esc(t('r_hr'))+'</label><input id="rhr" type="number" inputmode="numeric" min="40" max="230" value="'+(pre.hr||'')+'"></div>';
   h+='<div class="lbl">'+esc(t('effort'))+'</div><div class="effort">'+[1,2,3,4,5,6,7,8,9,10].map(function(v){return '<button type="button" data-a="eff" data-v="'+v+'">'+v+'</button>'}).join('')+'</div>';
   h+='<div class="field"><label for="rtit">'+esc(t('title_ph'))+'</label><input id="rtit" type="text" maxlength="60" value="'+esc(pre.title||'')+'"></div><div class="err" id="rerr"></div><button class="btn" type="button" data-a="save">'+esc(t('save_w'))+'</button>';
@@ -255,7 +256,7 @@ function openRun(pre){
       if(!R.effort)return er.textContent=t('effort');
       b.disabled=true;
       var hr=num($('rhr').value);
-      A.api('app/workout',{kind:'run',day:($('rday').value&&$('rday').value<=today()?$('rday').value:today()),title:($('rtit').value||'').trim(),duration_min:Math.max(1,Math.round(s/60)),srpe:R.effort,data:{dist_m:Math.round(d*1000),time_s:Math.round(s),type:R.type,hr:isFinite(hr)?hr:null,src:R.src||'manual'}})
+      A.api('app/workout',{kind:'run',day:($('rday').value&&$('rday').value<=today()?$('rday').value:today()),title:($('rtit').value||'').trim(),duration_min:Math.max(1,Math.round(s/60)),srpe:R.effort,data:{dist_m:Math.round(d*1000),time_s:Math.round(s),type:R.type,hr:isFinite(hr)?hr:null,elev:isFinite(num($('rel').value))?Math.max(0,Math.round(num($('rel').value))):null,src:R.src||'manual'}})
         .then(function(){return load()}).then(function(){rs.close();rs=null;R=null;A.toast(t('sm_t'));A.refresh()})
         .catch(function(err){b.disabled=false;er.textContent=(err instanceof TypeError)?t('e_net'):(err.message||t('e_net'))});
     }
@@ -287,7 +288,7 @@ function openImport(){
     rd.onload=function(){
       var r;try{r=window.HC_IMPORT.parse(String(rd.result))}catch(x){er.textContent=t('im_bad');return}
       var s=Math.round(r.time_s);closeIm();
-      openRun({day:r.day<=today()?r.day:today(),km:Math.round(r.dist_m/10)/100,h:Math.floor(s/3600)||'',m:Math.floor(s%3600/60),s:s%60,hr:r.hr||'',title:r.title,src:'file'});
+      openRun({day:r.day<=today()?r.day:today(),km:Math.round(r.dist_m/10)/100,h:Math.floor(s/3600)||'',m:Math.floor(s%3600/60),s:s%60,hr:r.hr||'',elev:r.elev,title:r.title,src:'file'});
       A.toast(t('im_loaded'));
     };
     rd.onerror=function(){er.textContent=t('im_bad')};
@@ -312,7 +313,7 @@ function openDetail(id){
     w.data.exercises.forEach(function(e){h+='<div class="card flat" style="padding:12px 14px"><b>'+esc(e.name)+'</b><div class="muted small" style="margin-top:4px">'+esc(fmtSets(e.sets))+'</div></div>'});
   }else if(w.kind==='run'&&w.data){
     var km=w.data.dist_m/1000;
-    h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(km,2)+'</b></div><div class="kv"><span>'+esc(t('r_time'))+'</span><b>'+durTxt(w.data.time_s)+'</b></div><div class="kv"><span>'+esc(t('r_pace'))+'</span><b>'+pace(w.data.time_s/km)+' '+esc(t('r_min_km'))+'</b></div>'+(w.data.hr?'<div class="kv"><span>'+esc(t('r_hr'))+'</span><b>'+w.data.hr+'</b></div>':'')+'</div>';
+    h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(km,2)+'</b></div><div class="kv"><span>'+esc(t('r_time'))+'</span><b>'+durTxt(w.data.time_s)+'</b></div><div class="kv"><span>'+esc(t('r_pace'))+'</span><b>'+pace(w.data.time_s/km)+' '+esc(t('r_min_km'))+'</b></div>'+(w.data.elev!=null?'<div class="kv"><span>'+esc(t('r_elev'))+'</span><b>'+w.data.elev+' m</b></div>':'')+(w.data.hr?'<div class="kv"><span>'+esc(t('r_hr'))+'</span><b>'+w.data.hr+'</b></div>':'')+'</div>';
   }
   if(w.kind==='other'&&w.data)h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('sp_kcal'))+'</span><b>'+(w.data.kcal||0)+' kcal</b></div></div>';
   h+='<button class="btn danger" type="button" data-a="del">'+ic('trash',18)+esc(t('h_del'))+'</button>';
@@ -332,7 +333,7 @@ function itemHtml(w){
   if(w.kind==='other'){var k=(w.data&&w.data.kcal)||0;return '<button class="item" type="button" data-w="'+w.id+'"><span class="ib s">'+ic('flame',22)+'</span><span class="tx"><b>'+esc(wTitle(w))+'</b><span>'+esc(dlabel(w.day)+' · '+w.duration_min+' min')+'</span></span><span class="rt">'+k+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> kcal</span></span></button>'}
   var strength=w.kind==='strength',sub=dlabel(w.day)+' · '+w.duration_min+' min',rt='';
   if(strength){rt=wSets(w)+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> '+esc(wSets(w)===1?t('set').toLowerCase():t('sm_sets'))+'</span>'}
-  else if(w.data){var km=w.data.dist_m/1000;rt=nf(km,1)+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> km</span>';sub+=' · '+pace(w.data.time_s/km)+t('r_min_km')}
+  else if(w.data){var km=w.data.dist_m/1000;rt=nf(km,1)+'<span class="muted small" style="font-family:var(--sans);font-weight:500"> km</span>';sub+=' · '+pace(w.data.time_s/km)+t('r_min_km')+(w.data.elev?' · D+ '+w.data.elev+' m':'')}
   return '<button class="item" type="button" data-w="'+w.id+'"><span class="ib '+(strength?'f':'r')+'">'+ic(strength?'train':'run',22)+'</span><span class="tx"><b>'+esc(wTitle(w))+'</b><span>'+esc(sub)+'</span></span><span class="rt">'+rt+'</span></button>';
 }
 function errCard(){return '<div class="empty"><p>'+esc(t('load_err'))+'</p><button class="btn sm" type="button" data-act="retry" style="margin:0 auto">'+esc(t('retry'))+'</button></div>'}
@@ -423,6 +424,8 @@ function progressBody(){
     if(!runs.length)return h+'<div class="empty"><div class="ib">'+ic('run',24)+'</div><p class="small muted" style="margin:0">'+esc(t('g_nodata'))+'</p></div>';
     var tot=0,longest=0,bp=Infinity;runs.forEach(function(w){var km=w.data.dist_m/1000;tot+=km;if(km>longest)longest=km;if(km>=1){var p=w.data.time_s/km;if(p<bp)bp=p}});
     h+='<div class="card"><div class="row2"><div><div class="lbl">'+esc(t('g_total'))+'</div><div class="big2" style="color:var(--sig)">'+nf(tot,0)+'<small> km</small></div></div><div><div class="lbl">'+esc(t('g_longest'))+'</div><div class="big2">'+nf(longest,1)+'<small> km</small></div></div></div><div class="gdiv"></div><div class="lbl">'+esc(t('g_best_pace'))+'</div><div class="big2">'+pace(bp)+'<small> '+esc(t('r_min_km'))+'</small></div></div>';
+    var elevT=0;runs.forEach(function(w){elevT+=w.data.elev||0});
+    if(elevT>0)h+='<div class="card"><div class="row2"><div><div class="lbl">'+esc(t('g_elev_tot'))+'</div><div class="big2" style="color:var(--sig)">'+nf(elevT,0)+'<small> m</small></div></div><div><div class="lbl">'+esc(t('g_wk_elev'))+'</div><div class="big2">'+nf(elevT/Math.max(1,runs.length),0)+'<small> m</small></div></div></div></div>';
     h+='<div class="card"><div class="lbl">'+esc(t('g_wk_km'))+'</div><div class="chart">'+U.bars(weekly(8,function(w){return w.kind==='run'&&w.data?w.data.dist_m/1000:0}),labels,GREEN,function(v){return nf(v,0)})+'</div></div>';
     return h+'<div class="sechead"><h2>'+esc(t('recent'))+'</h2></div>'+runs.slice(0,5).map(itemHtml).join('');
   }

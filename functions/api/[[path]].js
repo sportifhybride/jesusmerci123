@@ -1128,10 +1128,18 @@ async function stravaSync(request, env) {
     const dist = Number(a.distance), time = Number(a.moving_time);
     if (!(dist >= 100 && dist <= 250000 && time >= 30 && time <= 864000)) continue;
     const ext = 'strava:' + Number(a.id);
-    const dup = await env.DB.prepare('SELECT id FROM app_workouts WHERE user_id = ? AND data LIKE ?').bind(u.id, '%"ext":"' + ext + '"%').first();
-    if (dup || count >= 2000) continue;
+    const dup = await env.DB.prepare('SELECT id, data FROM app_workouts WHERE user_id = ? AND data LIKE ?').bind(u.id, '%"ext":"' + ext + '"%').first();
+    const gain = Number(a.total_elevation_gain);
+    if (dup) {
+      if (gain >= 0 && gain <= 10000 && !String(dup.data).includes('"elev"')) {
+        try { const dd = JSON.parse(dup.data); dd.elev = Math.round(gain); await env.DB.prepare('UPDATE app_workouts SET data = ? WHERE id = ?').bind(JSON.stringify(dd), dup.id).run(); } catch (e) {}
+      }
+      continue;
+    }
+    if (count >= 2000) continue;
     const day = /^\d{4}-\d{2}-\d{2}/.test(String(a.start_date_local)) ? String(a.start_date_local).slice(0, 10) : new Date().toISOString().slice(0, 10);
     const data = { dist_m: Math.round(dist), time_s: Math.round(time), type: a.workout_type === 1 ? 'race' : 'easy', hr: a.average_heartrate ? Math.max(40, Math.min(230, Math.round(Number(a.average_heartrate)))) : null, src: 'strava', ext, est: true };
+    if (gain >= 0 && gain <= 10000) data.elev = Math.round(gain);
     await env.DB.prepare('INSERT INTO app_workouts (user_id, kind, day, title, duration_min, srpe, data) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .bind(u.id, 'run', day, clean(a.name, 60) || null, Math.max(1, Math.round(time / 60)), 5, JSON.stringify(data)).run();
     added++; count++;
@@ -1229,6 +1237,8 @@ async function appWorkoutAdd(request, env) {
     if (!(dist >= 100 && dist <= 250000 && time >= 30 && time <= 864000)) throw new HttpError(400, 'Distance ou temps invalides.');
     d.dist_m = dist; d.time_s = time; d.type = ['easy', 'long', 'tempo', 'interval', 'race'].includes(d.type) ? d.type : 'easy';
     d.hr = d.hr ? Math.max(40, Math.min(230, Math.round(Number(d.hr)))) : null;
+    const el = Number(d.elev);
+    if (d.elev !== null && d.elev !== undefined && d.elev !== '' && el >= 0 && el <= 10000) d.elev = Math.round(el); else delete d.elev;
   }
   const payload = JSON.stringify(d);
   if (payload.length > 20000) throw new HttpError(400, 'Seance trop volumineuse.');
