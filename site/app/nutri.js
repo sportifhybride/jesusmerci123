@@ -71,11 +71,17 @@ function microCard(d){
   if(!any)return '';
   return '<div class="sechead"><h2>'+esc(t('mi_title'))+'</h2></div><div class="card">'+MIC.filter(function(x){return sum[x[0]]>0}).map(function(x){return bar(t(x[1]),sum[x[0]],x[3],'#9a8cff',x[2])}).join('')+'<p class="small muted" style="margin:14px 0 0">'+esc(t('mi_note'))+'</p></div>';
 }
+function waterWeek(){
+  var U=window.HC_UI,days=[],vals=[],i,dd=new Date(),tz=T();
+  for(i=6;i>=0;i--){var y=tz.ymd(tz.addDays(dd,-i));days.push(tz.shortd(tz.pd(y)));vals.push(Math.round(waterTotal(y))/1000)}
+  if(!vals.some(function(v){return v>0}))return '';
+  return '<div class="chart" style="margin-top:14px">'+U.bars(vals,days,'#42b8ff',function(v){return tz.nf(v,1)})+'</div><p class="small muted" style="margin:6px 0 0">'+esc(t('wa_week'))+'</p>';
+}
 function waterCard(d){
   var tot=waterTotal(d),tg=waterTarget(),nfn=T().nf;
   return '<div class="sechead"><h2>'+esc(t('wa_title'))+'</h2></div><div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline"><b style="font-family:var(--disp);font-size:30px;color:#42b8ff">'+nfn(tot/1000,2)+' <small class="muted">/ '+nfn(tg/1000,2)+' L</small></b></div>'
    +'<div class="mbar" style="--c:#42b8ff;--w:'+(Math.min(1,tot/tg)*100).toFixed(0)+'%;margin:10px 0 14px"><div class="tr"><i></i></div></div>'
-   +'<div class="chips"><button type="button" class="chip" data-wa="250">+250 ml</button><button type="button" class="chip" data-wa="500">+500 ml</button><button type="button" class="chip" data-wa="other">'+esc(t('wa_other'))+'</button>'+(water(d).length?'<button type="button" class="chip" data-wa="undo" aria-label="undo">'+ic('left',14)+' '+esc(t('wa_undo'))+'</button>':'')+'</div></div>';
+   +'<div class="chips"><button type="button" class="chip" data-wa="250">+250 ml</button><button type="button" class="chip" data-wa="500">+500 ml</button><button type="button" class="chip" data-wa="other">'+esc(t('wa_other'))+'</button>'+(water(d).length?'<button type="button" class="chip" data-wa="undo" aria-label="undo">'+ic('left',14)+' '+esc(t('wa_undo'))+'</button>':'')+'</div>'+waterWeek()+'</div>';
 }
 function view(){
   if(!day)day=today();

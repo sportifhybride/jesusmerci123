@@ -48,19 +48,25 @@ function waterBody(){
   return '<div class="card"><div class="row2"><div><div class="lbl">'+esc(t('nu_today'))+'</div><div class="big" style="font-size:34px;color:#42b8ff">'+nf(td,2)+' <small>L</small></div></div><div><div class="lbl">'+esc(t('ev_avg'))+'</div><div class="big" style="font-size:34px">'+nf(avg,2)+' <small>L</small></div></div></div>'
    +'<div class="chart">'+U.bars(vals,sp(days),'#42b8ff',function(v){return nf(v,1)})+'</div><p class="small muted" style="margin:6px 0 0">'+esc(t('ev_target'))+' : '+nf(tg,2)+' L</p><button class="btn alt" type="button" data-ev="goto" style="margin-top:12px">'+esc(t('wa_title'))+'</button></div>';
 }
+function sleepView(){
+  var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_sleep'))+'</h1><p class="muted" style="margin-bottom:12px">'+esc(t('sl_sub'))+'</p>';
+  if(!N().ready())return h+'<div class="card"><p class="muted" style="margin:0">…</p></div>';
+  return h+sleepBody()+'<div class="sechead"><h2>'+esc(t('sl_tips_t'))+'</h2></div><div class="card"><p class="small" style="margin:0 0 8px">'+esc(t('sl_tip1'))+'</p><p class="small" style="margin:0 0 8px">'+esc(t('sl_tip2'))+'</p><p class="small" style="margin:0">'+esc(t('sl_tip3'))+'</p></div>'
+   +'<button class="btn alt" type="button" data-ev="remind" style="margin-top:12px">'+ic('timer',18)+' '+esc(t('sl_remind'))+'</button>';
+}
 function view(){
-  var tabs=[['weight','w_title'],['comp','bf_title'],['perf','ev_perf'],['sleep','sl_title'],['water','wa_title']];
+  var tabs=[['weight','w_title'],['comp','bf_title'],['perf','ev_perf']];
   var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_evo'))+'</h1><p class="muted" style="margin-bottom:12px">'+esc(t('ev_sub'))+'</p>'
    +'<div class="seg">'+tabs.map(function(x){return '<button type="button" data-es="'+x[0]+'" class="'+(seg===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
   if(!N().ready())return h+'<div class="card"><p class="muted" style="margin:0">…</p></div>';
-  return h+(seg==='weight'?weightBody():seg==='comp'?compBody():seg==='sleep'?sleepBody():seg==='water'?waterBody():window.HC_TRAIN.progress());
+  return h+(seg==='weight'?weightBody():seg==='comp'?compBody():window.HC_TRAIN.progress());
 }
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-es]'),function(b){b.onclick=function(){seg=b.dataset.es;A.refresh()}});
   [].forEach.call(root.querySelectorAll('[data-er]'),function(b){b.onclick=function(){range=+b.dataset.er;A.refresh()}});
-  [].forEach.call(root.querySelectorAll('[data-ev]'),function(b){b.onclick=function(){if(b.dataset.ev==='goto')A.go('nutri');else N().openAdd(b.dataset.ev)}});
+  [].forEach.call(root.querySelectorAll('[data-ev]'),function(b){b.onclick=function(){if(b.dataset.ev==='goto')A.go('nutri');else if(b.dataset.ev==='remind')window.HC_REMIND.open();else N().openAdd(b.dataset.ev)}});
   [].forEach.call(root.querySelectorAll('[data-ed]'),function(b){b.onclick=function(){A.api('app/nutri-del',{id:+b.dataset.ed}).then(N().load).then(A.refresh).catch(function(){A.toast(t('net_err'))})}});
   if(seg==='perf')window.HC_TRAIN.bind(root);
 }
-window.HC_EVO={view:view,bind:bind};
+window.HC_EVO={view:view,sleepView:sleepView,bind:bind};
 })();

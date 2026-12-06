@@ -3,7 +3,7 @@
 var root=document.getElementById('root');
 var LANGS=['fr','en','es'];
 var lang=(function(){try{var l=localStorage.getItem('hc_app_lang');if(LANGS.indexOf(l)>=0)return l}catch(e){}var n=(navigator.language||'fr').slice(0,2);return LANGS.indexOf(n)>=0?n:'fr'})();
-var strava={ready:false,connected:false},streakD=0,bestD=0,user=null,tab='home',draft={},deferred=null,tool=null;
+var strava={ready:false,connected:false},streakD=0,bestD=0,user=null,tab=(/^#(rm|vbt|run|hr|outils|tools)/.test(location.hash)?'tools':'home'),draft={},deferred=null,tool=(/^#(rm|vbt|run|hr)\b/.test(location.hash)?location.hash.slice(1):null);
 var WA='https://wa.me/33767927163',IG='https://www.instagram.com/sportifhybride';
 function t(k){var d=window.HC_T[lang]||window.HC_T.fr;return d[k]!==undefined?d[k]:(window.HC_T.fr[k]||k)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
@@ -14,14 +14,19 @@ function api(path,body){
 }
 function toast(m){var d=document.createElement('div');d.className='toast';d.textContent=m;document.body.appendChild(d);setTimeout(function(){d.remove()},2200)}
 function langBar(){return '<div class="langs">'+LANGS.map(function(l){return '<button type="button" class="chip'+(l===lang?' on':'')+'" data-lang="'+l+'">'+l.toUpperCase()+'</button>'}).join('')+'</div>'}
-function brand(){return '<div class="brand"><img src="../assets/logo.webp" alt="" style="filter:invert(1)"><div>SPORTIF HYBRIDE<small>COACHING</small></div></div>'}
+function brand(){return '<div class="brand"><img src="../assets/logo.webp" alt="" style="filter:invert(1)"><div>SPORTIF HYBRIDE<small>COACHING</small></div></div>'+(user&&user.prenom?'<div class="avatar" data-go="me" style="cursor:pointer" role="button" aria-label="'+esc(t('t_me'))+'">'+esc(user.prenom.trim().charAt(0).toUpperCase())+'</div>':'')}
 
 /* ---------- écran code ---------- */
+function gatePlans(){
+  var P=[[1,'4,99 €','pl_1'],[6,'24,99 €','pl_6'],[12,'39,99 €','pl_12']];
+  return '<div class="sechead"><h2>'+esc(t('pl_title'))+'</h2></div><p class="muted small" style="margin:0 0 10px">'+esc(t('pl_sub'))+'</p><div style="display:grid;gap:8px">'+P.map(function(p){
+    return '<a class="btn alt" style="justify-content:space-between;text-decoration:none" target="_blank" rel="noopener" href="'+WA+'?text='+encodeURIComponent(t('pl_msg').replace('{n}',String(p[0])))+'"><span>'+esc(t(p[2]))+'</span><b>'+p[1]+'</b></a>'}).join('')+'</div>';
+}
 function gate(){
   root.innerHTML='<main class="screen gate">'+brand()+'<div class="eyebrow" style="margin-top:34px">'+esc(t('gate_eyebrow'))+'</div><h1>'+esc(t('gate_title'))+'</h1><p>'+esc(t('gate_text'))+'</p>'
   +'<div class="field"><label for="code">'+esc(t('code_label'))+'</label><div class="codebox"><span>APP-</span><input id="code" class="code-in" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="'+esc(t('code_ph'))+'"></div></div>'
   +'<button class="btn" id="go" type="button">'+esc(t('enter'))+'</button><div class="err" id="err"></div>'
-  +'<p class="muted small" style="margin-top:18px">'+esc(t('no_code'))+' <a href="'+WA+'" style="color:var(--green)" target="_blank" rel="noopener">WhatsApp</a></p>'+langBar()+'</main>';
+  +gatePlans()+'<p class="muted small" style="margin-top:18px">'+esc(t('no_code'))+' <a href="'+WA+'" style="color:var(--green)" target="_blank" rel="noopener">WhatsApp</a></p>'+langBar()+'</main>';
   var inp=document.getElementById('code');
   inp.oninput=function(){var r=inp.value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(r.length>8&&r.indexOf('APP')===0)r=r.slice(3);r=r.slice(0,8);inp.value=r.slice(0,4)+(r.length>4?'-'+r.slice(4):'')};
   inp.onkeydown=function(e){if(e.key==='Enter')go()};
@@ -81,7 +86,7 @@ function readDraft(){var g=function(id){var e=document.getElementById(id);return
 
 window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},refresh:function(){if(user&&user.complete)app()},go:function(tb){tab=tb;tool=null;window.scrollTo(0,0);app()}};
 /* ---------- application ---------- */
-var TABS=[['home','home','t_home'],['train','train','t_train'],['nutri','food','t_nutri'],['evo','prog','t_evo'],['tools','tools','t_tools'],['me','user','t_me']];
+var TABS=[['home','home','t_home'],['train','train','t_train'],['nutri','food','t_nutri'],['sleep','moon','t_sleep'],['evo','prog','t_evo'],['tools','tools','t_tools']];
 function shell(inner){
   return '<main class="screen">'+inner+'</main><nav class="nav"><div class="nav-in">'+TABS.map(function(x){return '<button type="button" data-tab="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'"'+(tab===x[0]?' aria-current="page"':'')+'>'+window.HC_UI.icon(x[1],22)+esc(t(x[2]))+'</button>'}).join('')+'</div></nav>';
 }
@@ -91,7 +96,7 @@ function viewHome(){
   var toolsB='<div class="sechead"><h2>'+esc(t('t_tools'))+'</h2></div><div class="sec" data-go="tools" style="--c:#ffb43a"><div class="ic-b">'+window.HC_UI.icon('tools',22)+'</div><div><h3>'+esc(t('s_tools'))+'</h3><p>'+esc(t('s_tools_d'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>';
   var progB='<div class="sechead"><h2>'+esc(t('pg_title'))+'</h2></div><div class="sec" data-go="train" data-plan="1" style="--c:#42b8ff"><div class="ic-b">'+window.HC_UI.icon('prog',22)+'</div><div><h3>'+esc(t('pg_title'))+'</h3><p>'+esc(t('pg_intro'))+'</p></div><span class="chev">'+window.HC_UI.icon('right',18)+'</span></div>';
   var B={today:tb.today||'',stats:tb.stats||'',recent:tb.recent||'',nutrition:window.HC_NUTRI?window.HC_NUTRI.home():'',tools:toolsB,records:window.HC_RECORDS?window.HC_RECORDS.home():'',cycle:window.HC_CYCLE?window.HC_CYCLE.home():'',program:progB};
-  return '<div class="top">'+brand()+'<div class="avatar" data-go="me" style="cursor:pointer">'+esc(ini)+'</div></div>'
+  return '<div class="top">'+brand()+'</div>'
    +'<h1 style="margin-bottom:6px">'+esc(t('hello'))+' '+esc(user.prenom)+'</h1><p class="muted" style="margin-bottom:14px">'+esc(t('home_text'))+'</p>'
    +order.map(function(k){return B[k]||''}).join('')
    +'<button class="btn alt sm" type="button" data-m="home" style="margin:18px 0 0">'+esc(t('hm_btn'))+'</button>';
@@ -125,7 +130,7 @@ function openEdit(){
 }
 function app(){
   var X=(tab==='tools'&&tool&&window.HC_TOOLS)?window.HC_TOOLS.open(tool):null;
-  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='nutri'?window.HC_NUTRI.view():tab==='evo'?window.HC_EVO.view():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
+  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='nutri'?window.HC_NUTRI.view():tab==='evo'?window.HC_EVO.view():tab==='sleep'?window.HC_EVO.sleepView():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
   var y=window.scrollY;
   root.innerHTML=shell(inner);
   [].forEach.call(root.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){if(tab!==b.dataset.tab){tab=b.dataset.tab;tool=null;window.scrollTo(0,0)}else if(tab==='tools'&&tool){tool=null}app()}});
@@ -142,7 +147,7 @@ function app(){
   }
   if(tab==='train'&&window.HC_PROG)window.HC_PROG.bind(root);
   if(tab==='nutri')window.HC_NUTRI.bind(root);
-  if(tab==='evo')window.HC_EVO.bind(root);
+  if(tab==='evo'||tab==='sleep')window.HC_EVO.bind(root);
   if(tab==='me'){
     [].forEach.call(root.querySelectorAll('[data-m]'),function(b){b.onclick=function(){var m=b.dataset.m;if(m==='edit')openEdit();else if(m==='conn')window.HC_TRAIN.openImport();else if(m==='remind')window.HC_REMIND.open();else if(m==='share'){var nv=user.share===false;api('app/share',{share:nv}).then(function(){user.share=nv;toast(t(nv?'pf_share_on':'pf_share_off'));app()}).catch(function(){toast(t('net_err'))})}else if(m==='plan'){tab='tools';tool='plan';window.scrollTo(0,0);app()}else if(m==='home')window.HC_GUIDE.openHome();else if(m==='cycle')window.HC_CYCLE.open();else if(m==='guide')window.HC_GUIDE.openGuide();else if(m==='install')window.HC_INSTALL.open()}});
     [].forEach.call(root.querySelectorAll('[data-lang]'),function(b){b.onclick=function(){setLang(b.dataset.lang);api('app/profile',Object.assign({},user,{lang:b.dataset.lang,parent_ok:user.parent_ok})).catch(function(){});app()}});
