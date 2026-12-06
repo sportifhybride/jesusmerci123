@@ -3,6 +3,7 @@
 'use strict';
 var A=window.HC_APP,t=A.t,esc=A.esc,U=window.HC_UI,sheet=null,mine=[],loaded=false,failed=false,loading=false;
 var CAT=[['force',['sbd','squat','bench','deadlift']],['detente',['detente_salle','detente_ext']],['perf',['perf_salle','perf_ext']],['muscu',['full','double','gymbro','homebody']]];
+var FORCE=['sbd','squat','bench','deadlift'];
 var PAGE={sbd:'force.html',squat:'force.html',bench:'force.html',deadlift:'force.html',detente_salle:'detente.html',detente_ext:'detente.html',perf_salle:'performance-athletique.html',perf_ext:'performance-athletique.html',full:'musculation.html',double:'musculation.html',gymbro:'musculation.html',homebody:'musculation.html'};
 function ic(n,s){return U.icon(n,s||20)}
 function $(id){return document.getElementById(id)}
@@ -15,14 +16,14 @@ function body(){
   if(mine.length){
     h+='<div class="sechead"><h2>'+esc(t('pg_mine'))+'</h2></div>'+mine.map(function(p){return '<div class="item" data-pm="'+p.id+'" style="cursor:pointer"><span class="ib">'+ic('train',20)+'</span><span class="tx"><b>'+esc(p.name)+'</b><span>'+p.days.length+' '+esc(t('pg_days'))+'</span></span><span class="chev">'+ic('right',16)+'</span></div>'}).join('');
   }
-  h+=CAT.map(function(g){return '<div class="sechead"><h2>'+esc(t('pgg_'+g[0]))+'</h2></div>'+g[1].map(function(id){return '<div class="item" data-pc="'+id+'" style="cursor:pointer"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pg_'+id))+'</b><span>'+esc(t('pg_'+id+'_d'))+'</span></span><span class="pill none">'+esc(t('pg_soon'))+'</span></div>'}).join('')}).join('');
+  h+=CAT.map(function(g){return '<div class="sechead"><h2>'+esc(t('pgg_'+g[0]))+'</h2></div>'+g[1].map(function(id){return '<div class="item" data-pc="'+id+'" style="cursor:pointer"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pg_'+id))+'</b><span>'+esc(t('pg_'+id+'_d'))+'</span></span><span class="pill'+(FORCE.indexOf(id)>=0?'':' none')+'">'+esc(t(FORCE.indexOf(id)>=0?'pg_avail':'pg_soon'))+'</span></div>'}).join('')}).join('');
   h+='<p class="small muted" style="margin:22px 2px 0;text-align:center">'+esc(t('pg_scan_q'))+' <a href="#" data-pscan="1" style="color:var(--mut);text-decoration:underline">'+esc(t('pg_scan_a'))+'</a></p>';
   return h;
 }
 function closeSheet(){if(sheet){sheet.close();sheet=null}}
 function openSoon(id){
   if(sheet)return;sheet=T().openSheet(false,'pgs');
-  sheet.sh.innerHTML='<div class="grab"></div><div class="sh-head"><h2>'+esc(t('pg_'+id))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div><p class="muted">'+esc(t('pg_soon_d'))+'</p><a class="btn" href="/'+PAGE[id]+'" target="_blank" rel="noopener">'+esc(t('pg_see'))+'</a>';
+  sheet.sh.innerHTML='<div class="grab"></div><div class="sh-head"><h2>'+esc(t('pg_'+id))+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>'+(FORCE.indexOf(id)>=0?'<p class="muted">'+esc(t('pg_avail_d'))+'</p><a class="btn" href="/'+PAGE[id]+'" target="_blank" rel="noopener">'+esc(t('pg_buy'))+'</a><a class="btn alt" href="/espace.html" target="_blank" rel="noopener" style="margin-top:10px">'+esc(t('pg_have'))+'</a><p class="small muted" style="margin-top:12px"><a href="/niveau.html" target="_blank" rel="noopener" style="color:var(--mut);text-decoration:underline">'+esc(t('pg_lvl'))+'</a></p>':'<p class="muted">'+esc(t('pg_soon_d'))+'</p><a class="btn" href="/'+PAGE[id]+'" target="_blank" rel="noopener">'+esc(t('pg_see'))+'</a>');
   sheet.bg.onclick=closeSheet;sheet.sh.onclick=function(e){if(e.target.closest('[data-x]'))closeSheet()};
 }
 function exLine(e){return esc(e.name)+' · '+e.sets+' × '+esc(e.reps)+(e.rest?' · '+esc(e.rest):'')+(e.note?' — '+esc(e.note):'')}

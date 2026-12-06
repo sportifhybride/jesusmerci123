@@ -401,11 +401,11 @@ function listBody(){
 }
 function list(){
   var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_train'))+'</h1><div class="qa"><button type="button" data-act="strength"><span class="ib">'+ic('train',20)+'</span>'+esc(t('qa_strength'))+'</button><button type="button" class="run" data-act="run"><span class="ib">'+ic('run',20)+'</span>'+esc(t('qa_run'))+'</button><button type="button" class="sp" data-act="sport"><span class="ib">'+ic('flame',20)+'</span>'+esc(t('qa_sport'))+'</button></div>'+importRow()+'<div class="sec" data-go="tools" data-tool-go="plan" style="--c:#42b8ff;margin-top:10px"><div class="ic-b">'+ic('prog',22)+'</div><div><h3>'+esc(t('pf_plan'))+'</h3><p>'+esc(t('pf_plan_d'))+'</p></div><span class="chev">'+ic('right',18)+'</span></div>';
-  h+='<div class="seg" style="margin-top:14px">'+[['hist','h_title'],['prog','t_prog'],['plan','pg_title']].map(function(x){return '<button type="button" data-tr="'+x[0]+'" class="'+(trTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
+  h+='<div class="seg" style="margin-top:14px">'+[['hist','h_title'],['plan','pg_title']].map(function(x){return '<button type="button" data-tr="'+x[0]+'" class="'+(trTab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
   if(trTab==='plan'&&window.HC_PROG)return h+window.HC_PROG.body();
   if(!loaded)return h+loadingCard();
   if(failed)return h+errCard();
-  return h+(trTab==='prog'?progressBody():listBody());
+  return h+listBody();
 }
 
 /* ---------- progression ---------- */
