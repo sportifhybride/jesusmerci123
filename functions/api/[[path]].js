@@ -353,6 +353,8 @@ async function createOrder(request, env) {
   const id = ins.meta.last_row_id;
   const ref = 'HC-' + String(id).padStart(5, '0');
   await env.DB.prepare('UPDATE orders SET ref = ? WHERE id = ?').bind(ref, id).run();
+  const niveau = ['debutant', 'intermediaire', 'avance'].includes(b.niveau) && masterLift(produit) ? b.niveau : null;
+  if (niveau) await env.DB.prepare('UPDATE orders SET niveau = ? WHERE id = ?').bind(niveau, id).run();
   return json({ ok: true, ref, produit, prix_eur: prix });
 }
 
@@ -360,7 +362,7 @@ async function adminOrders(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
   const { results } = await env.DB.prepare(
-    `SELECT o.id, o.ref, o.produit, o.prix_eur, o.methode, o.status, o.created_at, o.paid_at, o.client_prenom, o.client_nom, o.client_tel, o.client_email, o.user_id,
+    `SELECT o.id, o.ref, o.produit, o.niveau, o.prix_eur, o.methode, o.status, o.created_at, o.paid_at, o.client_prenom, o.client_nom, o.client_tel, o.client_email, o.user_id,
             rc.code AS code, rc.used_at AS code_used, od.start_date, od.end_date, od.reminded_at
      FROM orders o LEFT JOIN review_codes rc ON rc.order_id = o.id LEFT JOIN order_dates od ON od.order_id = o.id ORDER BY o.id DESC LIMIT 500`).all();
   for (const r of results) {
@@ -499,6 +501,37 @@ function addMonths(day, n) {
 }
 const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new Date(v + 'T00:00:00Z'));
 
+/* PDF "maitres" des programmes de force : site/_m/<lift>-<niveau>.pdf (jamais servis au public, voir worker.js).
+   Quand tu marques une commande "payee", le PDF du niveau choisi par le client est ajoute automatiquement. */
+const MASTER_NAMES = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift', sbd: 'SBD' };
+const LEVEL_NAMES = { debutant: 'Débutant', intermediaire: 'Intermédiaire', avance: 'Avancé' };
+function masterLift(produit) {
+  if (/^Bench( \+ suivi)?$/.test(produit)) return 'bench';
+  if (/^Squat( \+ suivi)?$/.test(produit)) return 'squat';
+  if (/^Deadlift( \+ suivi)?$/.test(produit)) return 'deadlift';
+  if (/^Sbd Powerlifting( \+ suivi)?$/.test(produit)) return 'sbd';
+  return null;
+}
+async function autoAttach(env, orderId) {
+  try {
+    if (!env.FILES || !env.ASSETS) return false;
+    const o = await env.DB.prepare('SELECT produit, niveau FROM orders WHERE id = ?').bind(orderId).first();
+    const lift = o && masterLift(o.produit);
+    if (!lift || !LEVEL_NAMES[o.niveau]) return false;
+    const name = 'Programme ' + MASTER_NAMES[lift] + ' - ' + LEVEL_NAMES[o.niveau] + '.pdf';
+    const dup = await env.DB.prepare('SELECT id FROM order_files WHERE order_id = ? AND name = ?').bind(orderId, name).first();
+    if (dup) return true;
+    const res = await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + lift + '-' + o.niveau + '.pdf'));
+    if (!res.ok) return false;
+    const buf = await res.arrayBuffer();
+    if (new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) !== '%PDF-') return false;
+    const key = 'orders/' + orderId + '/' + hex(crypto.getRandomValues(new Uint8Array(8))) + '.pdf';
+    await env.FILES.put(key, buf, { httpMetadata: { contentType: 'application/pdf' } });
+    await env.DB.prepare('INSERT INTO order_files (order_id, name, r2_key, size) VALUES (?, ?, ?, ?)').bind(orderId, name, key, buf.byteLength).run();
+    return true;
+  } catch (e) { return false; }
+}
+
 async function adminMark(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
@@ -517,6 +550,7 @@ async function adminMark(request, env) {
       const o0 = await env.DB.prepare('SELECT produit, paid_at FROM orders WHERE id = ?').bind(id).first();
       const mo = monthsFor(o0.produit), st = String(o0.paid_at).slice(0, 10);
       if (mo) await env.DB.prepare('INSERT OR REPLACE INTO order_dates (order_id, start_date, end_date) VALUES (?, ?, ?)').bind(id, st, addMonths(st, mo)).run();
+      await autoAttach(env, id);
       const o = await env.DB.prepare('SELECT ref, produit, prix_eur, methode, created_at, paid_at, client_prenom, client_tel, client_email FROM orders WHERE id = ?').bind(id).first();
       const r = await sendRecap(env, o, code);
       sent = r.sent; sendError = r.error || null;
@@ -595,6 +629,8 @@ async function postReview(request, env) {
 }
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
+/* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
+const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT"];
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS order_files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, r2_key TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)",
@@ -612,20 +648,6 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS idx_app_records_user ON app_records(user_id)",
   "CREATE TABLE IF NOT EXISTS app_users (id INTEGER PRIMARY KEY AUTOINCREMENT, prenom TEXT, age INTEGER, sexe TEXT, poids REAL, taille REAL, objectif TEXT, niveau TEXT, lang TEXT, parent_ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)",
   "CREATE TABLE IF NOT EXISTS app_codes (code TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0, user_id INTEGER)",
-  "ALTER TABLE app_codes ADD COLUMN months INTEGER",
-  "ALTER TABLE app_codes ADD COLUMN expires_at TEXT",
-  "ALTER TABLE app_codes ADD COLUMN email TEXT",
-  "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0",
-  "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0",
-  "ALTER TABLE app_reminders ADD COLUMN motiv TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN pending TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN water TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN sleep TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT",
-  "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0",
-  "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT",
   "CREATE TABLE IF NOT EXISTS app_opens (user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (user_id, day))",
   "CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, prenom TEXT NOT NULL, nom TEXT NOT NULL, tel TEXT, pass_hash TEXT NOT NULL, salt TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -646,6 +668,7 @@ async function ensureSchema(env) {
   if (schemaReady) return;
   try {
     await env.DB.batch(SCHEMA.map((q) => env.DB.prepare(q)));
+    for (const q of ALTERS) { try { await env.DB.prepare(q).run(); } catch (e) { /* colonne deja presente */ } }
     try { await env.DB.prepare('ALTER TABLE reviews ADD COLUMN sport TEXT').run(); } catch (e) { /* colonne deja presente */ }
     try { await env.DB.prepare('ALTER TABLE app_nutrition ADD COLUMN extra TEXT').run(); } catch (e) { /* colonne deja presente */ }
     try { await env.DB.prepare('ALTER TABLE app_users ADD COLUMN prefs TEXT').run(); } catch (e) { /* colonne deja presente */ }

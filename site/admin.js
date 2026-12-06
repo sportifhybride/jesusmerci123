@@ -63,7 +63,7 @@
     $('rows').innerHTML=ORD.map(function(o){
       var cl=esc((o.client_prenom||'')+' '+(o.client_nom||''))+'<br>'+esc(o.client_email||'')+'<br>'+esc(o.client_tel||'');
       var code=o.code?'<span class="code">'+esc(o.code)+'</span><br><small>'+(o.code_used?'utilisé':'non utilisé')+'</small>':'-';
-      return '<tr><td>'+esc(o.ref)+'</td><td>'+esc(dt(o.created_at))+'</td><td>'+esc(o.produit)+'</td><td>'+o.prix_eur+' €</td><td>'+esc(o.methode||'-')+'</td><td>'+cl+'</td><td><b>'+esc(o.status)+'</b>'+(o.paid_at?'<br>'+esc(dt(o.paid_at)):'')+'</td><td>'+(o.status==='payee'?'<input type="date" data-d="s" data-id="'+o.id+'" value="'+esc(o.start_date||'')+'"><br><input type="date" data-d="e" data-id="'+o.id+'" value="'+esc(o.end_date||'')+'">':'-')+'</td><td>'+code+'</td>'
+      return '<tr><td>'+esc(o.ref)+'</td><td>'+esc(dt(o.created_at))+'</td><td>'+esc(o.produit)+(o.niveau?'<br><small>Niveau : '+esc(o.niveau)+'</small>':'')+'</td><td>'+o.prix_eur+' €</td><td>'+esc(o.methode||'-')+'</td><td>'+cl+'</td><td><b>'+esc(o.status)+'</b>'+(o.paid_at?'<br>'+esc(dt(o.paid_at)):'')+'</td><td>'+(o.status==='payee'?'<input type="date" data-d="s" data-id="'+o.id+'" value="'+esc(o.start_date||'')+'"><br><input type="date" data-d="e" data-id="'+o.id+'" value="'+esc(o.end_date||'')+'">':'-')+'</td><td>'+code+'</td>'
         +'<td><button data-id="'+o.id+'" data-st="payee">Payée ✓</button><button data-id="'+o.id+'" data-st="en_attente">En attente</button><button data-id="'+o.id+'" data-st="annulee">Annuler</button><br>'+msgButtons(o)+'<br>'+pdfCell(o)+'</td></tr>';
     }).join('')||'<tr><td colspan="10">Aucune commande.</td></tr>';
   }

@@ -9,6 +9,7 @@ export default {
       const path = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
       return onRequest({ request, env, params: { path }, waitUntil: (p) => ctx.waitUntil(p), data: {} });
     }
+    if (url.pathname.startsWith('/_m/')) return new Response('Not found', { status: 404 });
     return env.ASSETS.fetch(request);
   },
   async scheduled(event, env, ctx) {

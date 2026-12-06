@@ -477,9 +477,24 @@ document.addEventListener('DOMContentLoaded', function(){
   var PROG = null;
   var modale = document.getElementById('paywall');
 
+  /* v72 : niveau choisi à la commande pour les programmes de force (envoi automatique du bon PDF) */
+  var FORCE_RX = /^(Bench|Deadlift|Squat|Sbd Powerlifting)( \+ suivi)?$/;
+  function tt(s){ return window.hcT ? window.hcT(s) : s; }
+  function niveauUI(nom){
+    var w = document.getElementById('payNiveauWrap');
+    if(!FORCE_RX.test(nom)){ if(w) w.hidden = true; return; }
+    if(!w){
+      var pf = document.querySelector('#payForm .payfields'); if(!pf) return;
+      w = document.createElement('div'); w.id = 'payNiveauWrap';
+      w.innerHTML = '<h4 class="payinfo">' + tt('MON NIVEAU') + '</h4><select id="payNiveau" style="width:100%;background:#070a09;border:1px solid #35423e;color:#fff;padding:12px;border-radius:8px;font:inherit"><option value="">' + tt('Choisis ton niveau') + '</option><option value="debutant">' + tt('Débutant') + '</option><option value="intermediaire">' + tt('Intermédiaire') + '</option><option value="avance">' + tt('Avancé') + '</option></select><p class="muted" style="font-size:13px;margin:6px 0 14px"><a href="niveau.html" target="_blank" rel="noopener">' + tt('Pas sûr ? Fais le test de niveau') + '</a></p>';
+      pf.parentNode.insertBefore(w, pf);
+    }
+    w.hidden = false; document.getElementById('payNiveau').value = '';
+  }
   function ouvrir(nom, prix){
     PROG = {nom:nom, prix:prix};
     document.getElementById('payProgramme').textContent = nom;
+    niveauUI(nom);
     document.getElementById('payPrix').textContent = prix;
     document.getElementById('payOk').hidden = true;
     document.getElementById('payForm').hidden = false;
@@ -564,6 +579,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var m = document.getElementById('payMail').value.trim();
     if(!p || !n || !t || !m){ erreur('Renseigne ton prénom, ton nom, ton téléphone et ton email pour continuer.'); return Promise.reject(); }
     if(!/^[^\s@]{1,64}@[^\s@]{1,200}\.[^\s@]{2,}$/.test(m)){ erreur('Entre une adresse e-mail valide : ton récapitulatif de commande y sera envoyé.'); return Promise.reject(); }
+    if(FORCE_RX.test(PROG.nom) && !document.getElementById('payNiveau').value){ erreur(tt('Choisis ton niveau pour recevoir le bon programme.')); return Promise.reject(); }
     var cons = document.getElementById('payConsent');
     if(cons && !cons.checked){ erreur('Coche la case pour confirmer l’envoi immédiat du contenu et la renonciation au droit de rétractation.'); return Promise.reject(); }
     var etape = Promise.resolve();
@@ -577,7 +593,7 @@ document.addEventListener('DOMContentLoaded', function(){
        ses informations partent aussi par WhatsApp. */
     return etape
       .then(function(){
-        var appel = HC.api('/api/orders', {produit:PROG.nom, methode:PROG.methode, client:{prenom:p, nom:n, tel:t, email:m}});
+        var appel = HC.api('/api/orders', {produit:PROG.nom, methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', client:{prenom:p, nom:n, tel:t, email:m}});
         var limite = new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('delai')); }, 6000); });
         return Promise.race([appel, limite]);
       })
