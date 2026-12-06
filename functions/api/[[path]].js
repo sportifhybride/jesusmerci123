@@ -35,6 +35,9 @@ const CATALOG = {
   "Popeye + suivi": 20,
   "Home Body + suivi": 20,
   "Coaching sur mesure, 1 mois": 30,
+  "All Inclusive, 1 mois": 70,
+  "All Inclusive, 6 mois": 336,
+  "All Inclusive, 12 mois": 588,
   "Coaching course à pied, 2 mois": 30,
   "Coaching course à pied, 6 mois": 75,
   "Coaching course à pied, saison complète": 120
@@ -482,6 +485,9 @@ function monthsFor(produit) {
   if (/^Coaching course à pied, 6 mois/.test(produit)) return 6;
   if (/^Coaching course à pied, saison/.test(produit)) return 12;
   if (/^Coaching sur mesure/.test(produit)) return 1;
+  if (/^All Inclusive, 1 mois/.test(produit)) return 1;
+  if (/^All Inclusive, 6 mois/.test(produit)) return 6;
+  if (/^All Inclusive, 12 mois/.test(produit)) return 12;
   if (/^(Formation PDF|Nutrition)/.test(produit)) return null;
   return 2; /* programmes PDF : 2 mois minimum */
 }
