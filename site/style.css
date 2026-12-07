@@ -785,3 +785,16 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .promobtn:hover{background:var(--green);color:#041108}
 .promomsg{margin:6px 0 0;font-size:13px;font-weight:700;line-height:1.4;min-height:0}
 .promomsg:empty{display:none}.promomsg.ok{color:var(--green)}.promomsg.ko{color:#ff9a9a}
+
+/* v76 - panier */
+.cart{background:#070a09;border:1px solid #2c3a36;border-radius:12px;padding:14px 16px;margin:10px 0 14px}
+.cartline{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:5px 0;font-size:15px;color:#c0cac6}
+.cartline b{color:#fff;white-space:nowrap}
+.cartdisc,.cartdisc b{color:var(--green)}
+.cartdisc[hidden]{display:none}
+.cartdisc span b{color:var(--green)}
+.cartline.carttotal{border-top:1px solid #2c3a36;margin-top:6px;padding-top:12px;font-size:17px;font-weight:800;color:#fff}
+.carttotal b{font-size:26px;color:var(--green)}
+.cartline b#cartBase.striked{text-decoration:line-through;color:#8d9895}
+.promox{background:none;border:0;color:#9aa6a2;text-decoration:underline;font-size:12px;cursor:pointer;padding:0 0 0 6px}
+.promolab{display:block;font-size:12px;font-weight:800;letter-spacing:.08em;color:#c0cac6;margin:0 0 6px;text-transform:uppercase}

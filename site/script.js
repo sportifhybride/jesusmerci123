@@ -505,10 +505,16 @@ document.addEventListener('DOMContentLoaded', function(){
   /* v75 : code promo */
   function eur(n){ return (Math.round(n*100)/100).toString().replace('.',',') + ' €'; }
   function majPrix(){
-    var el = document.getElementById('payPrix'); if(!el) return;
+    var $ = function(i){ return document.getElementById(i); };
+    if(!$('cartTotal')) return;
+    $('cartBase').textContent = PROG.base;
+    $('cartBase').className = PROG.promo ? 'striked' : '';
+    $('cartDiscRow').hidden = !PROG.promo;
     if(PROG.promo){
-      el.innerHTML = '<s>' + PROG.base + '</s>' + HC.esc(PROG.prix) + '<span class="payoff">-' + HC.esc(String(PROG.promo.percent).replace('.',',')) + ' %</span>';
-    } else el.textContent = PROG.base;
+      $('cartCode').textContent = PROG.promo.code + ' (-' + String(PROG.promo.percent).replace('.',',') + ' %)';
+      $('cartDisc').textContent = '-' + eur(PROG.promo.discount);
+    }
+    $('cartTotal').textContent = PROG.promo ? PROG.prix : PROG.base;
   }
   function promoMsg(t, ok){ var m = document.getElementById('payPromoMsg'); if(!m) return; m.textContent = t || ''; m.className = 'promomsg ' + (t ? (ok ? 'ok' : 'ko') : ''); }
   function promoReset(){ if(!PROG) return; PROG.promo = null; PROG.prix = PROG.base; majPrix(); }
@@ -517,7 +523,7 @@ document.addEventListener('DOMContentLoaded', function(){
     if(!code){ promoMsg(tt('Saisis un code promo.'), false); return; }
     var btn = document.getElementById('payPromoBtn'); if(btn) btn.disabled = true;
     HC.api('/api/promo/check', {code:code, produit:PROG.nom}).then(function(d){
-      PROG.promo = {code:d.code, percent:d.percent}; PROG.prix = eur(d.final);
+      PROG.promo = {code:d.code, percent:d.percent, discount:d.discount}; PROG.prix = eur(d.final);
       majPrix();
       promoMsg(d.final === 0 ? tt('Code appliqué : ton programme est offert.') : tt('Code appliqué : ') + '-' + String(d.percent).replace('.',',') + ' %', true);
     }).catch(function(e){ promoReset(); promoMsg(e.message, false); })
@@ -526,6 +532,7 @@ document.addEventListener('DOMContentLoaded', function(){
   document.getElementById('payPromoBtn')?.addEventListener('click', promoAppliquer);
   document.getElementById('payPromo')?.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); promoAppliquer(); } });
   document.getElementById('payPromo')?.addEventListener('input', function(){ if(PROG && PROG.promo){ promoReset(); promoMsg('', true); } });
+  document.getElementById('payPromoX')?.addEventListener('click', function(){ var i = document.getElementById('payPromo'); if(i) i.value = ''; promoReset(); promoMsg('', true); });
   function ouvrir(nom, prix){
     PROG = {nom:nom, prix:prix, base:prix, promo:null};
     var pi = document.getElementById('payPromo'); if(pi) pi.value = ''; promoMsg('', true);
