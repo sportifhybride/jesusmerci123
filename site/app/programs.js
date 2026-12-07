@@ -2,17 +2,17 @@
 (function(){
 'use strict';
 var A=window.HC_APP,t=A.t,esc=A.esc,U=window.HC_UI,sheet=null,mine=[],loaded=false,failed=false,loading=false;
-var CAT=[['force',['sbd','squat','bench','deadlift']],['detente',['detente_salle','detente_ext']],['perf',['perf_salle','perf_ext']],['muscu',['full','double','gymbro','homebody']]];
-var FORCE=['sbd','squat','bench','deadlift'];
-var PAGE={sbd:'force.html',squat:'force.html',bench:'force.html',deadlift:'force.html',detente_salle:'detente.html',detente_ext:'detente.html',perf_salle:'performance-athletique.html',perf_ext:'performance-athletique.html',full:'musculation.html',double:'musculation.html',gymbro:'musculation.html',homebody:'musculation.html'};
+var CAT=[['force',['sbd','squat','bench','deadlift']],['detente',['detente_salle','detente_ext']],['perf',['perf_salle','perf_ext']],['muscu',['full','double','gymbro','jambe','popeye','homebody']]];
+var FORCE=['sbd','squat','bench','deadlift','detente_salle','detente_ext','perf_salle','perf_ext','full','double','gymbro','jambe','popeye','homebody'];
+var PAGE={sbd:'force.html',squat:'force.html',bench:'force.html',deadlift:'force.html',detente_salle:'detente.html',detente_ext:'detente.html',perf_salle:'performance-athletique.html',perf_ext:'performance-athletique.html',full:'musculation.html',double:'musculation.html',gymbro:'musculation.html',jambe:'musculation.html',popeye:'musculation.html',homebody:'musculation.html'};
 function ic(n,s){return U.icon(n,s||20)}
 function $(id){return document.getElementById(id)}
 function T(){return window.HC_TRAIN.u}
 function load(){if(loading)return;loading=true;failed=false;A.api('app/programs').then(function(d){mine=d.programs||[];loaded=true}).catch(function(){failed=true;loaded=true}).then(function(){loading=false;A.refresh()})}
-function reset(){mine=[];loaded=false;failed=false}
+function reset(){mine=[];loaded=false;failed=false;if(window.HC_PLAN)window.HC_PLAN.reset()}
 function body(){
   if(!loaded&&!loading)load();
-  var h='<p class="small muted" style="margin:0 0 12px">'+esc(t('pg_intro'))+'</p>';
+  var h=(window.HC_PLAN?window.HC_PLAN.card():'')+'<p class="small muted" style="margin:0 0 12px">'+esc(t('pg_intro'))+'</p>';
   if(mine.length){
     h+='<div class="sechead"><h2>'+esc(t('pg_mine'))+'</h2></div>'+mine.map(function(p){return '<div class="item" data-pm="'+p.id+'" style="cursor:pointer"><span class="ib">'+ic('train',20)+'</span><span class="tx"><b>'+esc(p.name)+'</b><span>'+p.days.length+' '+esc(t('pg_days'))+'</span></span><span class="chev">'+ic('right',16)+'</span></div>'}).join('');
   }
@@ -79,6 +79,7 @@ function openScan(){
   };
 }
 function bind(root){
+  if(window.HC_PLAN)window.HC_PLAN.bind(root);
   [].forEach.call(root.querySelectorAll('[data-pc]'),function(b){b.onclick=function(){openSoon(b.dataset.pc)}});
   [].forEach.call(root.querySelectorAll('[data-pm]'),function(b){b.onclick=function(){openMine(+b.dataset.pm)}});
   var s=root.querySelector('[data-pscan]');if(s)s.onclick=function(e){e.preventDefault();openScan()};

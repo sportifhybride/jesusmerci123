@@ -33,7 +33,8 @@ var TOOLS=[
  {id:'rec',ic:'trophy',c:'#35ff84',t:'tl_rec',d:'tl_rec_d'},
  {id:'rrun',ic:'trophy',c:'#ffd84a',t:'tl_rrun',d:'tl_rrun_d'},
  {id:'imp',ic:'run',c:'#fc4c02',t:'tl_imp',d:'tl_imp_d'},
- {id:'plan',ic:'prog',c:'#42b8ff',t:'tl_plan',d:'tl_plan_d'}
+ {id:'plan',ic:'prog',c:'#42b8ff',t:'tl_plan',d:'tl_plan_d'},
+ {id:'jump',ic:'bolt',c:'#d9ff3f',t:'tl_jump',d:'tl_jump_d'}
 ];
 function menu(){
   return '<div class="top">'+A.brand()+'</div><h1>'+esc(t('tl_title'))+'</h1><p>'+esc(t('tl_sub'))+'</p>'
@@ -176,6 +177,6 @@ function planTool(){
     };
   }};
 }
-var MAP={rm:rmTool,vbt:vbtTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool,rrun:function(){return window.HC_RECORDS.tool()}};
+var MAP={rm:rmTool,vbt:vbtTool,run:runTool,hr:hrTool,nu:nuTool,rec:recTool,imp:impTool,plan:planTool,rrun:function(){return window.HC_RECORDS.tool()},jump:function(){return window.HC_JUMP.tool()}};
 window.HC_TOOLS={menu:menu,open:function(id){return MAP[id]()},head:head,back:back};
 })();

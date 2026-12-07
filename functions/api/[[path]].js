@@ -353,8 +353,10 @@ async function createOrder(request, env) {
   const id = ins.meta.last_row_id;
   const ref = 'HC-' + String(id).padStart(5, '0');
   await env.DB.prepare('UPDATE orders SET ref = ? WHERE id = ?').bind(ref, id).run();
-  const niveau = ['debutant', 'intermediaire', 'avance'].includes(b.niveau) && masterLift(produit) ? b.niveau : null;
+  const niveau = masterLift(produit) && levelOk(masterLift(produit), b.niveau) ? b.niveau : null;
   if (niveau) await env.DB.prepare('UPDATE orders SET niveau = ? WHERE id = ?').bind(niveau, id).run();
+  const notes = /^Détente /.test(produit) ? clean(b.notes, 300) : '';
+  if (notes) await env.DB.prepare('UPDATE orders SET notes = ? WHERE id = ?').bind(notes, id).run();
   return json({ ok: true, ref, produit, prix_eur: prix });
 }
 
@@ -362,7 +364,7 @@ async function adminOrders(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
   const { results } = await env.DB.prepare(
-    `SELECT o.id, o.ref, o.produit, o.niveau, o.prix_eur, o.methode, o.status, o.created_at, o.paid_at, o.client_prenom, o.client_nom, o.client_tel, o.client_email, o.user_id,
+    `SELECT o.id, o.ref, o.produit, o.niveau, o.notes, o.prix_eur, o.methode, o.status, o.created_at, o.paid_at, o.client_prenom, o.client_nom, o.client_tel, o.client_email, o.user_id,
             rc.code AS code, rc.used_at AS code_used, od.start_date, od.end_date, od.reminded_at
      FROM orders o LEFT JOIN review_codes rc ON rc.order_id = o.id LEFT JOIN order_dates od ON od.order_id = o.id ORDER BY o.id DESC LIMIT 500`).all();
   for (const r of results) {
@@ -460,11 +462,12 @@ function parisDate(sqlUtc) {
   if (isNaN(d)) return String(sqlUtc);
   return d.toLocaleString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', ' à');
 }
-function recapText(o, code, site) {
+function recapText(o, code, site, appCode) {
   return ['Bonjour ' + (o.client_prenom || '') + ',', '', 'Merci pour ta commande chez Hybride Coaching !', '',
     'RÉCAPITULATIF DE COMMANDE', 'Référence : ' + o.ref, 'Produit : ' + o.produit, 'Prix : ' + o.prix_eur + ' €',
     'Mode de paiement : ' + (PAYLBL[o.methode] || o.methode || '-'),
     'Commande passée le : ' + parisDate(o.created_at), 'Paiement confirmé le : ' + parisDate(o.paid_at), '',
+    ...(appCode ? ['Ton code pour l’application (personnel, utilisation unique, non partageable) : ' + appCode, 'Ouvre l’application ici : ' + site + '/app/', 'Ton programme s’ouvrira dans l’application. La semaine 1 démarre quand tu appuies sur « Démarrer mon programme », puis une nouvelle semaine s’ouvre automatiquement tous les 7 jours.', ''] : []),
     'Ton code pour laisser un avis (usage unique) : ' + code, 'Tu peux le saisir ici : ' + site + '/avis.html', '',
     'Victor Castillo · Hybride Coaching'].join('\n');
 }
@@ -479,8 +482,8 @@ async function sendMail(env, to, subject, text) {
   } catch (e) { return { sent: null, error: 'Envoi impossible' }; }
 }
 const SITE = 'https://sportifhybride.com';
-async function sendRecap(env, o, code) {
-  return sendMail(env, o.client_email, 'Ta commande ' + o.ref + ' · Hybride Coaching', recapText(o, code, SITE));
+async function sendRecap(env, o, code, appCode) {
+  return sendMail(env, o.client_email, 'Ta commande ' + o.ref + ' · Hybride Coaching', recapText(o, code, SITE, appCode));
 }
 function monthsFor(produit) {
   if (/^Coaching course à pied, 2 mois/.test(produit)) return 2;
@@ -503,21 +506,27 @@ const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !isNaN(new D
 
 /* PDF "maitres" des programmes de force : site/_m/<lift>-<niveau>.pdf (jamais servis au public, voir worker.js).
    Quand tu marques une commande "payee", le PDF du niveau choisi par le client est ajoute automatiquement. */
-const MASTER_NAMES = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift', sbd: 'SBD' };
+const MASTER_NAMES = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift', sbd: 'SBD', 'detente-salle': 'Détente salle', 'detente-maison': 'Détente maison ou extérieur',
+  'performance-salle': 'Performance athlétique salle', 'performance-maison': 'Performance athlétique maison ou extérieur', full: '3 Fois Full', gymbro: 'Gym Bro',
+  double: 'Le Double Double', jambe: 'Jambe de Fer', popeye: 'Popeye', homebody: 'Home Body' };
 const LEVEL_NAMES = { debutant: 'Débutant', intermediaire: 'Intermédiaire', avance: 'Avancé' };
+const PROG_RX = [[/^Bench( \+ suivi)?$/, 'bench'], [/^Squat( \+ suivi)?$/, 'squat'], [/^Deadlift( \+ suivi)?$/, 'deadlift'], [/^Sbd Powerlifting( \+ suivi)?$/, 'sbd'],
+  [/^Détente en salle de musculation( \+ suivi)?$/, 'detente-salle'], [/^Détente à la maison ou en extérieur( \+ suivi)?$/, 'detente-maison'],
+  [/^Performance en salle de musculation( \+ suivi)?$/, 'performance-salle'], [/^Performance à la maison ou en extérieur( \+ suivi)?$/, 'performance-maison'],
+  [/^3 Fois Full( \+ suivi)?$/, 'full'], [/^Gym Bro( \+ suivi)?$/, 'gymbro'], [/^Le Double Double( \+ suivi)?$/, 'double'],
+  [/^Jambe De Fer( \+ suivi)?$/, 'jambe'], [/^Popeye( \+ suivi)?$/, 'popeye'], [/^Home Body( \+ suivi)?$/, 'homebody']];
 function masterLift(produit) {
-  if (/^Bench( \+ suivi)?$/.test(produit)) return 'bench';
-  if (/^Squat( \+ suivi)?$/.test(produit)) return 'squat';
-  if (/^Deadlift( \+ suivi)?$/.test(produit)) return 'deadlift';
-  if (/^Sbd Powerlifting( \+ suivi)?$/.test(produit)) return 'sbd';
+  for (const [rx, slug] of PROG_RX) if (rx.test(produit)) return slug;
   return null;
 }
+const isSuivi = (produit) => / \+ suivi$/.test(produit);
+const levelOk = (slug, niv) => ['debutant', 'intermediaire', 'avance'].includes(niv) && !(slug === 'gymbro' && niv === 'debutant');
 async function autoAttach(env, orderId) {
   try {
     if (!env.FILES || !env.ASSETS) return false;
     const o = await env.DB.prepare('SELECT produit, niveau FROM orders WHERE id = ?').bind(orderId).first();
     const lift = o && masterLift(o.produit);
-    if (!lift || !LEVEL_NAMES[o.niveau]) return false;
+    if (!lift || !LEVEL_NAMES[o.niveau] || !levelOk(lift, o.niveau)) return false;
     const name = 'Programme ' + MASTER_NAMES[lift] + ' - ' + LEVEL_NAMES[o.niveau] + '.pdf';
     const dup = await env.DB.prepare('SELECT id FROM order_files WHERE order_id = ? AND name = ?').bind(orderId, name).first();
     if (dup) return true;
@@ -543,7 +552,7 @@ async function adminMark(request, env) {
   if (!before) throw new HttpError(404, 'Commande introuvable.');
   await env.DB.prepare(`UPDATE orders SET status = ?, paid_at = CASE WHEN ? = 'payee' THEN COALESCE(paid_at, datetime('now')) ELSE NULL END WHERE id = ?`)
     .bind(status, status, id).run();
-  let code = null, sent = null, sendError = null;
+  let code = null, sent = null, sendError = null, appCodeOut = null;
   if (status === 'payee') {
     code = await codeForOrder(env, id);
     if (before.status !== 'payee') {
@@ -552,11 +561,13 @@ async function adminMark(request, env) {
       if (mo) await env.DB.prepare('INSERT OR REPLACE INTO order_dates (order_id, start_date, end_date) VALUES (?, ?, ?)').bind(id, st, addMonths(st, mo)).run();
       await autoAttach(env, id);
       const o = await env.DB.prepare('SELECT ref, produit, prix_eur, methode, created_at, paid_at, client_prenom, client_tel, client_email FROM orders WHERE id = ?').bind(id).first();
-      const r = await sendRecap(env, o, code);
-      sent = r.sent; sendError = r.error || null;
+      let appCode = null;
+      try { appCode = await ensurePlanCode(env, id, o); } catch (e) { console.error('plan code', e && e.message); }
+      const r = await sendRecap(env, o, code, appCode);
+      sent = r.sent; sendError = r.error || null; if (appCode) appCodeOut = appCode;
     }
   } else await env.DB.prepare('DELETE FROM review_codes WHERE order_id = ? AND used_at IS NULL').bind(id).run();
-  return json({ ok: true, code, sent, sendError });
+  return json({ ok: true, code, sent, sendError, appCode: appCodeOut });
 }
 
 async function adminCodeNew(request, env) {
@@ -630,7 +641,7 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 /* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
-const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT"];
+const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT"];
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS order_files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, r2_key TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)",
@@ -661,7 +672,13 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, code_id INTEGER, prenom TEXT NOT NULL, nom TEXT NOT NULL, age INTEGER, programme TEXT NOT NULL, rating INTEGER NOT NULL, comment TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status)",
   "CREATE TABLE IF NOT EXISTS order_dates (order_id INTEGER PRIMARY KEY, start_date TEXT, end_date TEXT, reminded_at TEXT)",
-  "CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, amount_eur INTEGER NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))"
+  "CREATE TABLE IF NOT EXISTS ledger (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL, amount_eur INTEGER NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE TABLE IF NOT EXISTS app_plan (order_id INTEGER PRIMARY KEY, user_id INTEGER, started_at TEXT, notified_week INTEGER NOT NULL DEFAULT 1, seen_week INTEGER NOT NULL DEFAULT 0, unlock_to INTEGER, end_sent INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS app_plan_tests (order_id INTEGER NOT NULL, week INTEGER NOT NULL, jump TEXT NOT NULL, cm REAL NOT NULL, trials TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (order_id, week, jump))",
+  "CREATE TABLE IF NOT EXISTS app_advice (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, strengths TEXT, weak TEXT, advice TEXT, focus TEXT, seen INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE TABLE IF NOT EXISTS app_plan_logs (order_id INTEGER NOT NULL, week INTEGER NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (order_id, week, k))",
+  "CREATE TABLE IF NOT EXISTS app_videos (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, r2_key TEXT NOT NULL, size INTEGER NOT NULL, mime TEXT, name TEXT, duration REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE TABLE IF NOT EXISTS app_events (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, order_id INTEGER, text TEXT, seen INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))"
 ];
 let schemaReady = false;
 async function ensureSchema(env) {
@@ -1152,6 +1169,7 @@ export async function runReminders(env, now = new Date()) {
   if (!env.DB) return { sent: 0 };
   await ensureSchema(env);
   try { await expiryMails(env); } catch (e) { console.error('expiry mails', e && e.message); }
+  try { await planCron(env); } catch (e) { console.error('plan cron', e && e.message); }
   const { results } = await env.DB.prepare('SELECT user_id, tz, times, sub, last_sent, motiv, motiv_sent, water, water_sent, sleep, sleep_sent, weekly, weekly_sent FROM app_reminders WHERE enabled = 1 AND sub IS NOT NULL').all();
   if (!results.length) return { sent: 0 };
   const v = await vapid(env);
@@ -1550,7 +1568,7 @@ async function adminAppCodes(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
   const { results } = await env.DB.prepare(
-    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, c.months, c.expires_at, c.email, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
+    `SELECT c.code, c.note, c.created_at, c.used_at, c.revoked, c.months, c.expires_at, c.email, c.order_id, u.prenom, u.age FROM app_codes c LEFT JOIN app_users u ON u.id = c.user_id ORDER BY c.rowid DESC LIMIT 500`).all();
   return json({ codes: results });
 }
 async function adminAppCodeNew(request, env) {
@@ -1562,7 +1580,8 @@ async function adminAppCodeNew(request, env) {
     const until = /^\d{4}-\d{2}-\d{2}$/.test(String(b.until || '')) ? b.until + ' 23:59:59' : null;
     const mail = clean(b.email, 150).toLowerCase();
     if (mail && !validEmail(mail)) throw new HttpError(400, 'Adresse e-mail invalide.');
-    try { await env.DB.prepare('INSERT INTO app_codes (code, note, months, expires_at, email) VALUES (?, ?, ?, ?, ?)').bind(c, clean(b.note, 100) || null, until ? null : months, until, mail || null).run(); return json({ ok: true, code: c }); }
+    const oid = parseInt(b.order_id, 10) || null;
+    try { await env.DB.prepare('INSERT INTO app_codes (code, note, months, expires_at, email, order_id) VALUES (?, ?, ?, ?, ?, ?)').bind(c, clean(b.note, 100) || null, until ? null : months, until, mail || null, oid).run(); return json({ ok: true, code: c }); }
     catch (e) { /* collision improbable */ }
   }
   throw new Error('code non genere');
@@ -1575,6 +1594,231 @@ async function adminAppCodeRevoke(request, env) {
   await env.DB.prepare('UPDATE app_codes SET revoked = ? WHERE code = ?').bind(b.revoked ? 1 : 0, code).run();
   if (b.revoked) await env.DB.prepare('DELETE FROM app_sessions WHERE user_id IN (SELECT user_id FROM app_codes WHERE code = ?)').bind(code).run();
   return json({ ok: true });
+}
+
+/* ---------- programmes dans l'application (suivi) ---------- */
+const PLAN_WEEKS = 9, PLAN_DAYS = 63;
+async function ensurePlanCode(env, orderId, o) {
+  if (!o || !isSuivi(o.produit) || !masterLift(o.produit)) return null;
+  const ex = await env.DB.prepare('SELECT code FROM app_codes WHERE order_id = ? AND revoked = 0 LIMIT 1').bind(orderId).first();
+  if (ex) return ex.code;
+  const mail = (o.client_email || '').toLowerCase();
+  for (let i = 0; i < 6; i++) {
+    const c = genAppCode();
+    try {
+      await env.DB.prepare('INSERT INTO app_codes (code, note, months, email, order_id) VALUES (?, ?, 3, ?, ?)').bind(c, ('Programme ' + o.ref + ' ' + (o.client_prenom || '')).slice(0, 100), mail && validEmail(mail) ? mail : null, orderId).run();
+      return c;
+    } catch (e) { /* collision improbable */ }
+  }
+  return null;
+}
+async function planInfo(env, u) {
+  const c = await env.DB.prepare('SELECT c.order_id, o.produit, o.niveau, o.ref, o.client_prenom FROM app_codes c JOIN orders o ON o.id = c.order_id WHERE c.user_id = ? AND c.revoked = 0 AND c.order_id IS NOT NULL AND o.status = \'payee\' ORDER BY c.rowid DESC LIMIT 1').bind(u.id).first();
+  if (!c) return null;
+  const slug = masterLift(c.produit);
+  if (!slug || !LEVEL_NAMES[c.niveau] || !levelOk(slug, c.niveau)) return null;
+  return { orderId: c.order_id, slug, niveau: c.niveau, ref: c.ref, prenom: c.client_prenom, produit: c.produit };
+}
+async function planJson(env, slug, niveau) {
+  const res = await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + slug + '-' + niveau + '.json'));
+  if (!res.ok) throw new HttpError(404, 'Programme introuvable.');
+  return await res.json();
+}
+function planState(row, now = Date.now()) {
+  if (!row || !row.started_at) return { started: false, unlocked: 0, day: 0, ended: false };
+  const t = Date.parse(String(row.started_at).replace(' ', 'T') + 'Z');
+  const day = Math.max(0, Math.floor((now - t) / 86400000));
+  const auto = Math.min(PLAN_WEEKS, 1 + Math.floor(day / 7));
+  const unlocked = Math.min(PLAN_WEEKS, Math.max(auto, row.unlock_to || 0));
+  return { started: true, unlocked, day, ended: day >= PLAN_DAYS + 7 };
+}
+const planRow = async (env, orderId) => await env.DB.prepare('SELECT order_id, started_at, notified_week, seen_week, unlock_to, end_sent FROM app_plan WHERE order_id = ?').bind(orderId).first();
+async function planNeeds(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi.');
+  const pi = await planInfo(env, u);
+  if (!pi) throw new HttpError(404, 'Aucun programme avec suivi sur ce compte.');
+  return { u, pi };
+}
+async function planEvent(env, kind, orderId, text) {
+  try { await env.DB.prepare('INSERT INTO app_events (kind, order_id, text) VALUES (?, ?, ?)').bind(kind, orderId, text.slice(0, 300)).run(); } catch (e) { /* ignore */ }
+}
+async function appPlan(request, env) {
+  const u = await appUser(request, env);
+  if (!u) return json({ plan: null });
+  const pi = await planInfo(env, u);
+  if (!pi) return json({ plan: null });
+  const plan = await planJson(env, pi.slug, pi.niveau);
+  const row = await planRow(env, pi.orderId);
+  const st = planState(row);
+  const { results: tests } = await env.DB.prepare('SELECT week, jump, cm, trials FROM app_plan_tests WHERE order_id = ?').bind(pi.orderId).all();
+  const { results: logs } = await env.DB.prepare('SELECT week, k, v FROM app_plan_logs WHERE order_id = ?').bind(pi.orderId).all();
+  const { results: advice } = await env.DB.prepare('SELECT id, strengths, weak, advice, focus, seen, created_at FROM app_advice WHERE order_id = ? ORDER BY id DESC LIMIT 30').bind(pi.orderId).all();
+  const { results: vids } = await env.DB.prepare('SELECT id, name, size, duration, created_at FROM app_videos WHERE order_id = ? ORDER BY id').bind(pi.orderId).all();
+  const weeks = plan.weeks.map((w) => (st.started && !st.ended && w.w <= st.unlocked) ? w : { w: w.w, kind: w.kind, label: w.label, locked: true });
+  const out = {
+    slug: pi.slug, name: plan.name, niveau: pi.niveau, rhythm: plan.rhythm || '', jumps: !!plan.jumps, total: PLAN_WEEKS,
+    started: st.started, unlocked: st.unlocked, ended: st.ended, day: st.day, newWeek: st.started && !st.ended && st.unlocked > (row.seen_week || 0),
+    weeks: st.ended ? [] : weeks, tests, logs, advice, unseenAdvice: advice.filter((a) => !a.seen).length,
+    videos: vids, videoOk: !!plan.jumps, videoMax: 3
+  };
+  return json({ plan: out });
+}
+async function appPlanStart(request, env) {
+  const { pi } = await planNeeds(request, env);
+  const row = await planRow(env, pi.orderId);
+  if (row && row.started_at) return json({ ok: true, already: true });
+  const u = await appUser(request, env);
+  await env.DB.prepare("INSERT OR REPLACE INTO app_plan (order_id, user_id, started_at, notified_week, seen_week) VALUES (?, ?, datetime('now'), 1, 0)").bind(pi.orderId, u.id).run();
+  await planEvent(env, 'start', pi.orderId, (pi.prenom || u.prenom || 'Un client') + ' a démarré son programme (' + pi.produit + ', ' + LEVEL_NAMES[pi.niveau] + ', commande ' + pi.ref + ').');
+  if (env.ADMIN_EMAIL) { try { await sendMail(env, env.ADMIN_EMAIL, 'Programme démarré · ' + (pi.prenom || ''), (pi.prenom || 'Un client') + ' vient de démarrer son programme : ' + pi.produit + ' (' + LEVEL_NAMES[pi.niveau] + '), commande ' + pi.ref + '.\nSemaine 1 ouverte. Les semaines suivantes s’ouvrent automatiquement tous les 7 jours.'); } catch (e) { /* ignore */ } }
+  return json({ ok: true });
+}
+async function appPlanSeenWeek(request, env) {
+  const { pi } = await planNeeds(request, env);
+  const row = await planRow(env, pi.orderId); const st = planState(row);
+  if (row) await env.DB.prepare('UPDATE app_plan SET seen_week = ? WHERE order_id = ?').bind(st.unlocked, pi.orderId).run();
+  return json({ ok: true });
+}
+async function appPlanTests(request, env) {
+  const { pi } = await planNeeds(request, env);
+  const b = await readBody(request);
+  const row = await planRow(env, pi.orderId); const st = planState(row);
+  const week = parseInt(b.week, 10), cm = Number(b.cm), jump = clean(b.jump, 40);
+  if (![1, 9].includes(week) || !jump || !(cm >= 3 && cm <= 160)) throw new HttpError(400, 'Résultat invalide.');
+  if (!st.started || st.ended || week > st.unlocked) throw new HttpError(403, 'Cette semaine n’est pas encore ouverte.');
+  const trials = JSON.stringify((Array.isArray(b.trials) ? b.trials : []).slice(0, 2).map((x) => Math.round(Number(x) * 10) / 10).filter((x) => x > 0 && x < 200));
+  await env.DB.prepare('INSERT OR REPLACE INTO app_plan_tests (order_id, week, jump, cm, trials) VALUES (?, ?, ?, ?, ?)').bind(pi.orderId, week, jump, Math.round(cm * 10) / 10, trials).run();
+  return json({ ok: true });
+}
+async function appPlanLog(request, env) {
+  const { pi } = await planNeeds(request, env);
+  const b = await readBody(request);
+  const row = await planRow(env, pi.orderId); const st = planState(row);
+  const week = parseInt(b.week, 10), k = String(b.k || ''), v = clean(b.v, 24);
+  if (!(week >= 1 && week <= PLAN_WEEKS) || !/^s\d{1,2}r\d{1,2}(\.\d{1,2})?$/.test(k)) throw new HttpError(400, 'Saisie invalide.');
+  if (!st.started || st.ended || week > st.unlocked) throw new HttpError(403, 'Cette semaine n’est pas encore ouverte.');
+  if (!v) await env.DB.prepare('DELETE FROM app_plan_logs WHERE order_id = ? AND week = ? AND k = ?').bind(pi.orderId, week, k).run();
+  else await env.DB.prepare('INSERT OR REPLACE INTO app_plan_logs (order_id, week, k, v) VALUES (?, ?, ?, ?)').bind(pi.orderId, week, k, v).run();
+  return json({ ok: true });
+}
+const VIDEO_MAX_BYTES = 90 * 1024 * 1024;
+async function appPlanVideo(request, env) {
+  const { pi } = await planNeeds(request, env);
+  if (!/^detente-/.test(pi.slug)) throw new HttpError(400, 'Les vidéos concernent les programmes Détente avec suivi.');
+  if (!env.FILES) throw new HttpError(503, 'Stockage indisponible.');
+  const mime = String(request.headers.get('content-type') || '').split(';')[0];
+  if (!/^video\/(mp4|quicktime|webm|x-m4v|3gpp)$/.test(mime)) throw new HttpError(400, 'Format de vidéo non pris en charge.');
+  const len = parseInt(request.headers.get('content-length') || '0', 10);
+  if (!len || len > VIDEO_MAX_BYTES) throw new HttpError(413, 'Vidéo trop lourde (90 Mo maximum). Filme 30 secondes maximum.');
+  const dur = Number(request.headers.get('x-duration') || 0);
+  if (dur > 31) throw new HttpError(400, 'Vidéo trop longue : 30 secondes maximum.');
+  const cnt = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_videos WHERE order_id = ?').bind(pi.orderId).first();
+  if (cnt.n >= 3) throw new HttpError(400, 'Tu as déjà envoyé 3 vidéos. Supprime-en une pour en ajouter une autre.');
+  const key = 'videos/' + pi.orderId + '/' + hex(crypto.getRandomValues(new Uint8Array(8)));
+  await env.FILES.put(key, request.body, { httpMetadata: { contentType: mime } });
+  const head = await env.FILES.head(key);
+  const name = clean(decodeURIComponent(request.headers.get('x-name') || 'video'), 80);
+  await env.DB.prepare('INSERT INTO app_videos (order_id, r2_key, size, mime, name, duration) VALUES (?, ?, ?, ?, ?, ?)').bind(pi.orderId, key, head ? head.size : len, mime, name, dur || null).run();
+  await planEvent(env, 'video', pi.orderId, (pi.prenom || 'Un client') + ' a envoyé une vidéo de saut (' + pi.ref + ').');
+  return json({ ok: true });
+}
+async function appPlanVideoDel(request, env) {
+  const { pi } = await planNeeds(request, env);
+  const b = await readBody(request);
+  const v = await env.DB.prepare('SELECT id, r2_key FROM app_videos WHERE id = ? AND order_id = ?').bind(parseInt(b.id, 10), pi.orderId).first();
+  if (!v) throw new HttpError(404, 'Vidéo introuvable.');
+  try { await env.FILES.delete(v.r2_key); } catch (e) { /* ignore */ }
+  await env.DB.prepare('DELETE FROM app_videos WHERE id = ?').bind(v.id).run();
+  return json({ ok: true });
+}
+async function appAdviceSeen(request, env) {
+  const { pi } = await planNeeds(request, env);
+  await env.DB.prepare('UPDATE app_advice SET seen = 1 WHERE order_id = ?').bind(pi.orderId).run();
+  return json({ ok: true });
+}
+/* admin */
+async function adminPlans(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const { results } = await env.DB.prepare(
+    `SELECT p.order_id, p.started_at, p.unlock_to, o.ref, o.produit, o.niveau, o.notes, o.client_prenom, o.client_email, o.client_tel,
+      (SELECT COUNT(*) FROM app_videos v WHERE v.order_id = p.order_id) AS videos,
+      (SELECT COUNT(*) FROM app_advice a WHERE a.order_id = p.order_id) AS advices
+     FROM app_plan p JOIN orders o ON o.id = p.order_id ORDER BY p.started_at DESC LIMIT 300`).all();
+  const { results: waiting } = await env.DB.prepare(
+    `SELECT c.order_id, c.code, c.used_at, o.ref, o.produit, o.niveau, o.client_prenom FROM app_codes c JOIN orders o ON o.id = c.order_id
+     WHERE c.order_id IS NOT NULL AND c.revoked = 0 AND c.order_id NOT IN (SELECT order_id FROM app_plan) ORDER BY c.rowid DESC LIMIT 100`).all();
+  const { results: events } = await env.DB.prepare('SELECT id, kind, order_id, text, seen, created_at FROM app_events ORDER BY id DESC LIMIT 60').all();
+  const now = Date.now();
+  const plans = results.map((r) => { const st = planState(r, now); return { ...r, week: st.unlocked, ended: st.ended, day: st.day }; });
+  return json({ plans, waiting, events });
+}
+async function adminPlanDetail(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const id = parseInt(b.order_id, 10);
+  const { results: tests } = await env.DB.prepare('SELECT week, jump, cm, trials FROM app_plan_tests WHERE order_id = ? ORDER BY week, jump').bind(id).all();
+  const { results: vids } = await env.DB.prepare('SELECT id, name, size, duration, mime, created_at FROM app_videos WHERE order_id = ? ORDER BY id').bind(id).all();
+  const { results: advice } = await env.DB.prepare('SELECT id, strengths, weak, advice, focus, seen, created_at FROM app_advice WHERE order_id = ? ORDER BY id DESC').bind(id).all();
+  const { results: logs } = await env.DB.prepare('SELECT week, k, v FROM app_plan_logs WHERE order_id = ? ORDER BY week, k').bind(id).all();
+  return json({ tests, videos: vids, advice, logs });
+}
+async function adminPlanAdvice(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const id = parseInt(b.order_id, 10);
+  const o = await env.DB.prepare('SELECT o.produit, o.client_prenom, c.email FROM orders o LEFT JOIN app_codes c ON c.order_id = o.id WHERE o.id = ? LIMIT 1').bind(id).first();
+  if (!o) throw new HttpError(404, 'Commande introuvable.');
+  const f = (x) => clean(x, 1500);
+  const strengths = f(b.strengths), weak = f(b.weak), advice = f(b.advice), focus = f(b.focus);
+  if (!strengths && !weak && !advice && !focus) throw new HttpError(400, 'Écris au moins un champ.');
+  await env.DB.prepare('INSERT INTO app_advice (order_id, strengths, weak, advice, focus) VALUES (?, ?, ?, ?, ?)').bind(id, strengths, weak, advice, focus).run();
+  let mailed = false;
+  if (o.email) { const r = await sendMail(env, o.email, 'Victor t’a laissé des conseils dans l’application', 'Salut ' + (o.client_prenom || '') + ',\n\nJ’ai analysé ton suivi et je t’ai laissé des conseils personnalisés dans la section « Mes conseils » de l’application : ' + SITE + '/app/\n\nVictor · Hybride Coaching'); mailed = !!r.sent; }
+  return json({ ok: true, mailed });
+}
+async function adminPlanUnlock(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const id = parseInt(b.order_id, 10), to = parseInt(b.to, 10);
+  if (!(to >= 1 && to <= PLAN_WEEKS)) throw new HttpError(400, 'Semaine invalide.');
+  await env.DB.prepare('UPDATE app_plan SET unlock_to = ? WHERE order_id = ?').bind(to, id).run();
+  return json({ ok: true });
+}
+async function adminPlanVideo(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const v = await env.DB.prepare('SELECT r2_key, mime, name FROM app_videos WHERE id = ?').bind(parseInt(b.id, 10)).first();
+  if (!v) throw new HttpError(404, 'Vidéo introuvable.');
+  const obj = await env.FILES.get(v.r2_key);
+  if (!obj) throw new HttpError(404, 'Fichier introuvable.');
+  return new Response(obj.body, { headers: { 'content-type': v.mime || 'video/mp4', 'cache-control': 'private, no-store' } });
+}
+async function adminEventsSeen(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  await env.DB.prepare('UPDATE app_events SET seen = 1 WHERE seen = 0').run();
+  return json({ ok: true });
+}
+/* cron : ouverture hebdomadaire (e-mail) et fin de programme */
+async function planCron(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT p.order_id, p.started_at, p.notified_week, p.unlock_to, p.end_sent, o.ref, o.client_prenom, o.produit, o.niveau, (SELECT email FROM app_codes c WHERE c.order_id = p.order_id AND c.revoked = 0 LIMIT 1) AS email
+     FROM app_plan p JOIN orders o ON o.id = p.order_id WHERE p.end_sent = 0 LIMIT 200`).all();
+  for (const r of results) {
+    const st = planState(r);
+    const mailOk = env.RESEND_API_KEY && env.MAIL_FROM && r.email;
+    if (st.started && st.unlocked > r.notified_week && st.unlocked <= PLAN_WEEKS && !st.ended) {
+      if (mailOk) await sendMail(env, r.email, 'Semaine ' + st.unlocked + ' ouverte · ' + 'Hybride Coaching', 'Salut ' + (r.client_prenom || '') + ',\n\nLa semaine ' + st.unlocked + ' de ton programme vient de s’ouvrir dans l’application : ' + SITE + '/app/\n\nVictor · Hybride Coaching');
+      await env.DB.prepare('UPDATE app_plan SET notified_week = ? WHERE order_id = ?').bind(st.unlocked, r.order_id).run();
+    }
+    if (st.ended) {
+      if (mailOk) await sendMail(env, r.email, 'Ton programme est terminé · bravo', 'Salut ' + (r.client_prenom || '') + ',\n\nTes 9 semaines sont terminées, bravo. Ton programme n’est plus accessible (confidentialité), mais ton historique et tes résultats restent dans l’application : ' + SITE + '/app/\nTu y trouveras ta progression de la semaine 1 à la semaine 9 et la suite possible.\n\nVictor · Hybride Coaching');
+      await env.DB.prepare('UPDATE app_plan SET end_sent = 1 WHERE order_id = ?').bind(r.order_id).run();
+      await planEvent(env, 'end', r.order_id, (r.client_prenom || 'Un client') + ' a terminé son programme (' + r.ref + ').');
+    }
+  }
 }
 
 export async function onRequest(context) {
@@ -1595,6 +1839,8 @@ export async function onRequest(context) {
     if (method === 'GET' && path === '/app/nutrition') return await appNutri(request, env);
     if (method === 'GET' && path === '/app/cycle') return await appCycleGet(request, env);
     if (method === 'GET' && path === '/app/programs') return await appPrograms(request, env);
+    if (method === 'GET' && path === '/app/plan') return await appPlan(request, env);
+    if (method === 'POST' && path === '/app/plan-video') return await appPlanVideo(request, env);
     if (method === 'GET' && path === '/app/push-next') return await appPushNext(request, env);
     if (method === 'GET' && path === '/app/reminders') return await appRemindersGet(request, env);
     if (method === 'GET' && path === '/app/strava/connect') return await stravaConnect(request, env);
@@ -1627,6 +1873,18 @@ export async function onRequest(context) {
       if (path === '/app/workout-del') return await appWorkoutDel(request, env);
       if (path === '/app/record') return await appRecordAdd(request, env);
       if (path === '/app/record-del') return await appRecordDel(request, env);
+      if (path === '/app/plan-start') return await appPlanStart(request, env);
+      if (path === '/app/plan-seen') return await appPlanSeenWeek(request, env);
+      if (path === '/app/plan-tests') return await appPlanTests(request, env);
+      if (path === '/app/plan-log') return await appPlanLog(request, env);
+      if (path === '/app/plan-video-del') return await appPlanVideoDel(request, env);
+      if (path === '/app/advice-seen') return await appAdviceSeen(request, env);
+      if (path === '/admin/plans') return await adminPlans(request, env);
+      if (path === '/admin/plan-detail') return await adminPlanDetail(request, env);
+      if (path === '/admin/plan-advice') return await adminPlanAdvice(request, env);
+      if (path === '/admin/plan-unlock') return await adminPlanUnlock(request, env);
+      if (path === '/admin/plan-video') return await adminPlanVideo(request, env);
+      if (path === '/admin/events-seen') return await adminEventsSeen(request, env);
       if (path === '/admin/appcodes') return await adminAppCodes(request, env);
       if (path === '/admin/appcode-new') return await adminAppCodeNew(request, env);
       if (path === '/admin/appcode-revoke') return await adminAppCodeRevoke(request, env);

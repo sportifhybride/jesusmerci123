@@ -3,7 +3,7 @@
 var root=document.getElementById('root');
 var LANGS=['fr','en','es'];
 var lang=(function(){try{var l=localStorage.getItem('hc_app_lang');if(LANGS.indexOf(l)>=0)return l}catch(e){}var n=(navigator.language||'fr').slice(0,2);return LANGS.indexOf(n)>=0?n:'fr'})();
-var strava={ready:false,connected:false},streakD=0,bestD=0,user=null,tab=(/^#(rm|vbt|run|hr|outils|tools)/.test(location.hash)?'tools':'home'),draft={},deferred=null,tool=(/^#(rm|vbt|run|hr)\b/.test(location.hash)?location.hash.slice(1):null);
+var strava={ready:false,connected:false},streakD=0,bestD=0,user=null,tab=(/^#(rm|vbt|run|hr|saut|outils|tools)/.test(location.hash)?'tools':'home'),draft={},deferred=null,tool=(/^#(rm|vbt|run|hr)\b/.test(location.hash)?location.hash.slice(1):/^#saut\b/.test(location.hash)?'jump':null);
 var WA='https://wa.me/33767927163',IG='https://www.instagram.com/sportifhybride';
 function t(k){var d=window.HC_T[lang]||window.HC_T.fr;return d[k]!==undefined?d[k]:(window.HC_T.fr[k]||k)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}

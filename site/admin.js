@@ -63,7 +63,7 @@
     $('rows').innerHTML=ORD.map(function(o){
       var cl=esc((o.client_prenom||'')+' '+(o.client_nom||''))+'<br>'+esc(o.client_email||'')+'<br>'+esc(o.client_tel||'');
       var code=o.code?'<span class="code">'+esc(o.code)+'</span><br><small>'+(o.code_used?'utilisé':'non utilisé')+'</small>':'-';
-      return '<tr><td>'+esc(o.ref)+'</td><td>'+esc(dt(o.created_at))+'</td><td>'+esc(o.produit)+(o.niveau?'<br><small>Niveau : '+esc(o.niveau)+'</small>':'')+'</td><td>'+o.prix_eur+' €</td><td>'+esc(o.methode||'-')+'</td><td>'+cl+'</td><td><b>'+esc(o.status)+'</b>'+(o.paid_at?'<br>'+esc(dt(o.paid_at)):'')+'</td><td>'+(o.status==='payee'?'<input type="date" data-d="s" data-id="'+o.id+'" value="'+esc(o.start_date||'')+'"><br><input type="date" data-d="e" data-id="'+o.id+'" value="'+esc(o.end_date||'')+'">':'-')+'</td><td>'+code+'</td>'
+      return '<tr><td>'+esc(o.ref)+'</td><td>'+esc(dt(o.created_at))+'</td><td>'+esc(o.produit)+(o.niveau?'<br><small>Niveau : '+esc(o.niveau)+'</small>':'')+(o.notes?'<br><small>'+esc(o.notes)+'</small>':'')+'</td><td>'+o.prix_eur+' €</td><td>'+esc(o.methode||'-')+'</td><td>'+cl+'</td><td><b>'+esc(o.status)+'</b>'+(o.paid_at?'<br>'+esc(dt(o.paid_at)):'')+'</td><td>'+(o.status==='payee'?'<input type="date" data-d="s" data-id="'+o.id+'" value="'+esc(o.start_date||'')+'"><br><input type="date" data-d="e" data-id="'+o.id+'" value="'+esc(o.end_date||'')+'">':'-')+'</td><td>'+code+'</td>'
         +'<td><button data-id="'+o.id+'" data-st="payee">Payée ✓</button><button data-id="'+o.id+'" data-st="en_attente">En attente</button><button data-id="'+o.id+'" data-st="annulee">Annuler</button><br>'+msgButtons(o)+'<br>'+pdfCell(o)+'</td></tr>';
     }).join('')||'<tr><td colspan="10">Aucune commande.</td></tr>';
   }
@@ -121,11 +121,31 @@
   function loadCodes(){return call('/api/admin/codes').then(function(d){
     $('codes').innerHTML=d.codes.map(function(c){return '<tr><td><span class="code">'+esc(c.code)+'</span></td><td>'+esc(c.ref||c.note||'-')+'</td><td>'+esc(dt(c.created_at))+'</td><td>'+(c.used_at?esc(dt(c.used_at)):'non')+'</td></tr>'}).join('')||'<tr><td colspan="4">Aucun code.</td></tr>';
   })}
+  var LV={debutant:'Débutant',intermediaire:'Intermédiaire',avance:'Avancé'};
+  function loadPlans(){return call('/api/admin/plans').then(function(d){
+    var nw=d.events.filter(function(e){return !e.seen}).length;$('planN').textContent=nw?'('+nw+')':'';
+    $('planev').innerHTML=d.events.length?'<div class="adm" style="padding:12px"><b>Alertes</b> <button class="btn sm" id="evseen" type="button">Tout marquer comme lu</button>'+d.events.slice(0,12).map(function(e){return '<div style="padding:4px 0;'+(e.seen?'opacity:.55':'')+'">'+esc(dt(e.created_at))+' · '+esc(e.text)+'</div>'}).join('')+'</div>':'';
+    $('plans').innerHTML=d.plans.map(function(p){return '<tr><td>'+esc(p.ref)+'</td><td>'+esc(p.client_prenom||'')+'<br><small>'+esc(p.client_email||'')+'</small></td><td>'+esc(p.produit)+'<br><small>'+esc(LV[p.niveau]||'')+(p.notes?'<br><small>'+esc(p.notes)+'</small>':'')+'</small></td><td>'+esc(dt(p.started_at))+'</td><td>'+(p.ended?'Terminé':'S'+p.week+' / 9')+'</td><td>'+p.videos+'</td><td><button class="btn sm" data-pl="'+p.order_id+'" type="button">Ouvrir</button></td></tr>'}).join('')||'<tr><td colspan="7">Aucun programme démarré.</td></tr>';
+    $('plwait').innerHTML=d.waiting.map(function(w){return '<tr><td>'+esc(w.ref)+'</td><td>'+esc(w.client_prenom||'')+'</td><td>'+esc(w.produit)+' · '+esc(LV[w.niveau]||'')+'</td><td><span class="code">'+esc(w.code)+'</span>'+(w.used_at?' (connecté)':'')+'</td></tr>'}).join('')||'<tr><td colspan="4">Aucun.</td></tr>';
+  })}
+  function openPlan(id){return call('/api/admin/plan-detail',{order_id:id}).then(function(d){
+    var js={};d.tests.forEach(function(r){(js[r.jump]=js[r.jump]||{})[r.week]=r});
+    var tt=Object.keys(js).map(function(k){var a=js[k][1],b=js[k][9];return '<tr><td>'+esc(k)+'</td><td>'+(a?a.cm+' cm':'-')+'</td><td>'+(b?b.cm+' cm':'-')+'</td><td>'+(a&&b?((b.cm-a.cm>=0?'+':'')+(b.cm-a.cm).toFixed(1)+' cm'):'-')+'</td></tr>'}).join('');
+    $('pldetail').innerHTML='<div class="adm" style="padding:16px;margin-top:18px"><h3>Commande n°'+id+'</h3>'
+     +(tt?'<table class="orders-table" style="width:100%"><thead><tr><th>Saut</th><th>S1</th><th>S9</th><th>Écart</th></tr></thead><tbody>'+tt+'</tbody></table>':'<p class="muted">Aucun résultat de saut.</p>')
+     +'<p class="muted">Charges saisies : '+d.logs.length+' ligne(s).</p>'
+     +'<h4>Vidéos ('+d.videos.length+'/3)</h4>'+(d.videos.map(function(v){return '<div style="margin:6px 0"><button class="btn sm" data-vid="'+v.id+'" type="button">Voir</button> '+esc(v.name||'vidéo')+' · '+(v.size/1048576).toFixed(1)+' Mo · '+esc(dt(v.created_at))+'</div>'}).join('')||'<p class="muted">Aucune.</p>')+'<div id="plvbox"></div>'
+     +'<h4>Laisser des conseils</h4><div style="display:grid;gap:8px;max-width:620px"><textarea id="ad1" rows="2" placeholder="Points forts"></textarea><textarea id="ad2" rows="2" placeholder="Points à améliorer"></textarea><textarea id="ad3" rows="3" placeholder="Conseils"></textarea><textarea id="ad4" rows="2" placeholder="Exercices à insister"></textarea><button class="btn" id="adsend" data-id="'+id+'" type="button">Envoyer au client (notification + e-mail)</button></div>'
+     +'<h4>Débloquer une semaine à la main</h4><div class="buttons"><select id="unl">'+[1,2,3,4,5,6,7,8,9].map(function(n){return '<option value="'+n+'">Semaine '+n+'</option>'}).join('')+'</select><button class="btn sm" id="unlgo" data-id="'+id+'" type="button">Débloquer jusqu’à cette semaine</button></div>'
+     +(d.advice.length?'<h4>Conseils déjà envoyés</h4>'+d.advice.map(function(a){return '<div style="margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:10px"><small>'+esc(dt(a.created_at))+(a.seen?' · lu':' · pas encore lu')+'</small><br>'+[a.strengths,a.weak,a.advice,a.focus].filter(Boolean).map(esc).join('<br>')+'</div>'}).join(''):'')+'</div>';
+    $('pldetail').scrollIntoView({behavior:'smooth'});
+  })}
   function tab(n){
     [].forEach.call(document.querySelectorAll('[data-tab]'),function(b){b.classList.toggle('on',b.dataset.tab===n)});
     [].forEach.call(document.querySelectorAll('[data-pane]'),function(s){s.hidden=s.dataset.pane!==n});
     if(n==='reviews')loadReviews().catch(function(e){alert(e.message)});
     if(n==='suivi')loadSuivi().catch(function(e){alert(e.message)});
+    if(n==='plans')loadPlans().catch(function(e){alert(e.message)});
     if(n==='appcodes')loadAppCodes().catch(function(e){alert(e.message)});
     if(n==='codes')loadCodes().catch(function(e){alert(e.message)});
   }
@@ -150,6 +170,14 @@
   $('chgpw').onclick=function(){var n=$('newpw').value;if(n!==$('newpw2').value)return alert('Les deux mots de passe ne sont pas identiques.');call('/api/admin/password',{current:$('curpw').value,next:n}).then(function(){$('curpw').value='';$('newpw').value='';$('newpw2').value='';toast('Mot de passe changé')}).catch(function(x){alert(x.message)})};
   $('refresh').onclick=function(){loadOrders()};
   $('csv').onclick=csv;
+  document.querySelector('[data-pane="plans"]').onclick=function(e){
+    var b=e.target.closest('button');if(!b)return;
+    if(b.dataset.pl)return void openPlan(+b.dataset.pl).catch(function(x){alert(x.message)});
+    if(b.id==='evseen')return void call('/api/admin/events-seen').then(loadPlans).catch(function(x){alert(x.message)});
+    if(b.dataset.vid)return void fetch('/api/admin/plan-video',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({key:KEY,id:+b.dataset.vid})}).then(function(r){if(!r.ok)throw new Error('Vidéo introuvable');return r.blob()}).then(function(bl){$('plvbox').innerHTML='<video controls playsinline style="width:100%;max-width:420px;border-radius:12px;margin-top:8px" src="'+URL.createObjectURL(bl)+'"></video>'}).catch(function(x){alert(x.message)});
+    if(b.id==='adsend')return void call('/api/admin/plan-advice',{order_id:+b.dataset.id,strengths:$('ad1').value,weak:$('ad2').value,advice:$('ad3').value,focus:$('ad4').value}).then(function(r){toast(r.mailed?'Conseils envoyés (e-mail envoyé)':'Conseils envoyés');['ad1','ad2','ad3','ad4'].forEach(function(i){$(i).value=''});openPlan(+b.dataset.id)}).catch(function(x){alert(x.message)});
+    if(b.id==='unlgo')return void call('/api/admin/plan-unlock',{order_id:+b.dataset.id,to:+$('unl').value}).then(function(){toast('Semaine débloquée');loadPlans()}).catch(function(x){alert(x.message)});
+  };
   document.querySelector('.admtabs').onclick=function(e){var b=e.target.closest('button');if(b)tab(b.dataset.tab)};
   $('suiviList').onclick=function(e){var b=e.target.closest('button[data-su]');if(b)showSuivi(+b.dataset.su)};
   $('appdur').onchange=function(){$('appuntil').hidden=this.value!=='until'};$('newappcode').onclick=function(){call('/api/admin/appcode-new',{note:$('appnote').value,email:$('appmail')?$('appmail').value:'',months:$('appdur').value==='until'?'':$('appdur').value,until:$('appdur').value==='until'?$('appuntil').value:''}).then(function(d){$('appnote').value='';if($('appmail'))$('appmail').value='';toast('Code créé : '+d.code);loadAppCodes()}).catch(function(x){alert(x.message)})};
@@ -161,7 +189,7 @@
     var fd=e.target.closest('button[data-fdel]');
     if(fd){if(!confirm('Supprimer ce PDF ?'))return;call('/api/admin/file-del',{id:fd.dataset.fdel}).then(loadOrders).catch(function(x){alert(x.message)});return}
     var b=e.target.closest('button[data-st]');if(!b)return;
-    call('/api/admin/mark',{id:b.dataset.id,status:b.dataset.st}).then(function(d){if(d.sent)toast('Récapitulatif envoyé par e-mail · code '+d.code);else if(d.code)toast((d.sendError?d.sendError+' · ':'')+'Code d\'avis : '+d.code+' (envoi : bouton E-mail)');return loadOrders()}).catch(function(x){alert(x.message)})
+    call('/api/admin/mark',{id:b.dataset.id,status:b.dataset.st}).then(function(d){var ac=d.appCode?' · code appli '+d.appCode:'';if(d.sent)toast('Récapitulatif envoyé par e-mail · code '+d.code+ac);else if(d.code)toast((d.sendError?d.sendError+' · ':'')+'Code d\'avis : '+d.code+ac+' (envoi : bouton E-mail)');return loadOrders()}).catch(function(x){alert(x.message)})
   };
   $('rows').onchange=function(e){
     var up=e.target.closest('input[data-up]');

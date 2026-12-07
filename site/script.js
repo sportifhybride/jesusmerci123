@@ -478,7 +478,8 @@ document.addEventListener('DOMContentLoaded', function(){
   var modale = document.getElementById('paywall');
 
   /* v72 : niveau choisi à la commande pour les programmes de force (envoi automatique du bon PDF) */
-  var FORCE_RX = /^(Bench|Deadlift|Squat|Sbd Powerlifting)( \+ suivi)?$/;
+  var FORCE_RX = /^(Bench|Deadlift|Squat|Sbd Powerlifting|Détente en salle de musculation|Détente à la maison ou en extérieur|Performance en salle de musculation|Performance à la maison ou en extérieur|3 Fois Full|Gym Bro|Le Double Double|Jambe De Fer|Popeye|Home Body)( \+ suivi)?$/;
+  var PROG_RX = FORCE_RX, DET_RX = /^Détente /, GYM_RX = /^Gym Bro/;
   function tt(s){ return window.hcT ? window.hcT(s) : s; }
   function niveauUI(nom){
     var w = document.getElementById('payNiveauWrap');
@@ -490,6 +491,16 @@ document.addEventListener('DOMContentLoaded', function(){
       pf.parentNode.insertBefore(w, pf);
     }
     w.hidden = false; document.getElementById('payNiveau').value = '';
+    var gb = w.querySelector('option[value="debutant"]'); if(gb) gb.hidden = gb.disabled = GYM_RX.test(nom);
+    var dx = document.getElementById('payDetWrap');
+    if(DET_RX.test(nom)){
+      if(!dx){
+        dx = document.createElement('div'); dx.id = 'payDetWrap';
+        dx.innerHTML = '<h4 class="payinfo">' + tt('QUESTIONNAIRE DÉTENTE') + '</h4><input id="payJump" type="number" inputmode="decimal" min="0" max="150" placeholder="' + tt('Ta détente verticale actuelle (cm)') + '" style="width:100%;background:#070a09;border:1px solid #35423e;color:#fff;padding:12px;border-radius:8px;font:inherit;margin-bottom:10px"><input id="payGoal" maxlength="140" placeholder="' + tt('Ton objectif précis (ex. +10 cm, dunk, basket, volley)') + '" style="width:100%;background:#070a09;border:1px solid #35423e;color:#fff;padding:12px;border-radius:8px;font:inherit;margin-bottom:14px">';
+        w.parentNode.insertBefore(dx, w.nextSibling);
+      }
+      dx.hidden = false; document.getElementById('payJump').value = ''; document.getElementById('payGoal').value = '';
+    } else if(dx) dx.hidden = true;
   }
   function ouvrir(nom, prix){
     PROG = {nom:nom, prix:prix};
@@ -579,6 +590,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var m = document.getElementById('payMail').value.trim();
     if(!p || !n || !t || !m){ erreur('Renseigne ton prénom, ton nom, ton téléphone et ton email pour continuer.'); return Promise.reject(); }
     if(!/^[^\s@]{1,64}@[^\s@]{1,200}\.[^\s@]{2,}$/.test(m)){ erreur('Entre une adresse e-mail valide : ton récapitulatif de commande y sera envoyé.'); return Promise.reject(); }
+    if(DET_RX.test(PROG.nom) && (!(parseFloat(document.getElementById('payJump').value) >= 0) || document.getElementById('payJump').value === '' || !document.getElementById('payGoal').value.trim())){ erreur(tt('Renseigne ta détente actuelle et ton objectif pour le questionnaire.')); return Promise.reject(); }
     if(FORCE_RX.test(PROG.nom) && !document.getElementById('payNiveau').value){ erreur(tt('Choisis ton niveau pour recevoir le bon programme.')); return Promise.reject(); }
     var cons = document.getElementById('payConsent');
     if(cons && !cons.checked){ erreur('Coche la case pour confirmer l’envoi immédiat du contenu et la renonciation au droit de rétractation.'); return Promise.reject(); }
@@ -593,7 +605,7 @@ document.addEventListener('DOMContentLoaded', function(){
        ses informations partent aussi par WhatsApp. */
     return etape
       .then(function(){
-        var appel = HC.api('/api/orders', {produit:PROG.nom, methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', client:{prenom:p, nom:n, tel:t, email:m}});
+        var appel = HC.api('/api/orders', {produit:PROG.nom, methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', notes:(DET_RX.test(PROG.nom) ? ('Détente actuelle : ' + document.getElementById('payJump').value + ' cm · Objectif : ' + document.getElementById('payGoal').value.trim()) : ''), client:{prenom:p, nom:n, tel:t, email:m}});
         var limite = new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('delai')); }, 6000); });
         return Promise.race([appel, limite]);
       })
