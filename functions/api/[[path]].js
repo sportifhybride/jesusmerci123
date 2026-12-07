@@ -329,11 +329,104 @@ async function deleteAccount(request, env) {
   return json({ ok: true }, 200, { 'set-cookie': cookieHeader('', 0) });
 }
 
+
+/* ---------- codes promo ---------- */
+const PROMO_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function promoClean(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 30); }
+function round2(n) { return Math.round(n * 100) / 100; }
+async function promoLookup(env, rawCode, produit) {
+  const code = promoClean(rawCode);
+  if (!code) throw new HttpError(400, 'Saisis un code promo.');
+  const p = await env.DB.prepare('SELECT * FROM promo_codes WHERE code = ?').bind(code).first();
+  if (!p || !p.active) throw new HttpError(404, "Ce code promo n'existe pas ou n'est plus actif.");
+  const now = new Date().toISOString().replace('T', ' ').slice(0, 19);
+  if (p.starts_at && p.starts_at > now) throw new HttpError(400, "Ce code promo n'est pas encore valable.");
+  if (p.expires_at && p.expires_at < now) throw new HttpError(400, 'Ce code promo a expiré.');
+  if (p.max_uses) {
+    const u = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE promo_code = ? AND status != 'annulee'").bind(code).first();
+    if ((u?.n || 0) >= p.max_uses) throw new HttpError(400, "Ce code promo a atteint son nombre maximum d'utilisations.");
+  }
+  const base = CATALOG[produit];
+  if (base == null) throw new HttpError(400, 'Programme inconnu.');
+  const percent = Math.min(100, Math.max(0, Number(p.percent) || 0));
+  const discount = round2(base * percent / 100);
+  return { code, percent, base, discount, final: round2(base - discount), expires_at: p.expires_at || null };
+}
+async function promoCheck(request, env) {
+  const b = await readBody(request);
+  const produit = clean(b.produit, 120);
+  if (!Object.prototype.hasOwnProperty.call(CATALOG, produit)) throw new HttpError(400, 'Programme inconnu.');
+  const ip = request.headers.get('cf-connecting-ip') || 'x';
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM promo_tries WHERE ip = ? AND at > datetime('now','-10 minutes')").bind(ip).first().catch(() => null);
+  if (r && r.n >= 30) throw new HttpError(429, 'Trop de tentatives. Réessaie dans quelques minutes.');
+  await env.DB.prepare('INSERT INTO promo_tries (ip) VALUES (?)').bind(ip).run().catch(() => {});
+  const q = await promoLookup(env, b.code, produit);
+  return json({ ok: true, code: q.code, percent: q.percent, base: q.base, discount: q.discount, final: q.final });
+}
+function promoRow(p, uses, revenue) {
+  return { id: p.id, code: p.code, percent: p.percent, starts_at: p.starts_at, expires_at: p.expires_at, max_uses: p.max_uses, active: !!p.active, note: p.note, created_at: p.created_at, uses: uses || 0, revenue: round2(revenue || 0) };
+}
+async function adminPromos(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const { results } = await env.DB.prepare('SELECT * FROM promo_codes ORDER BY id DESC LIMIT 500').all();
+  const { results: us } = await env.DB.prepare("SELECT promo_code, COUNT(*) AS n, SUM(CASE WHEN status='payee' THEN prix_eur ELSE 0 END) AS rev, SUM(discount_eur) AS disc FROM orders WHERE promo_code IS NOT NULL AND status != 'annulee' GROUP BY promo_code").all();
+  const m = {}; for (const u of us) m[u.promo_code] = u;
+  return json({ promos: results.map((p) => ({ ...promoRow(p, m[p.code]?.n, m[p.code]?.rev), discount_total: round2(m[p.code]?.disc || 0) })) });
+}
+async function adminPromoNew(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const percent = Number(String(b.percent).replace(',', '.'));
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new HttpError(400, 'Le pourcentage doit être entre 0 et 100.');
+  let code = promoClean(b.code);
+  if (!code) { for (let i = 0; i < 5 && !code; i++) { const a = crypto.getRandomValues(new Uint8Array(8)); const c = Array.from(a, (x) => PROMO_ALPHA[x % PROMO_ALPHA.length]).join(''); const e = await env.DB.prepare('SELECT 1 FROM promo_codes WHERE code = ?').bind(c).first(); if (!e) code = c; } }
+  if (!code) throw new HttpError(500, 'Impossible de générer un code.');
+  const ex = await env.DB.prepare('SELECT 1 FROM promo_codes WHERE code = ?').bind(code).first();
+  if (ex) throw new HttpError(409, 'Ce code existe déjà.');
+  const fmt = (d) => d.toISOString().replace('T', ' ').slice(0, 19);
+  const now = new Date();
+  let starts = null, expires = null;
+  if (b.starts && isDay(String(b.starts))) starts = String(b.starts) + ' 00:00:00';
+  const days = parseInt(b.days, 10);
+  if (b.expires && isDay(String(b.expires))) expires = String(b.expires) + ' 23:59:59';
+  else if (Number.isInteger(days) && days > 0) {
+    const base = starts ? new Date(starts.replace(' ', 'T') + 'Z') : now;
+    expires = fmt(new Date(Math.max(base.getTime(), now.getTime()) + days * 86400000));
+  }
+  const mu = parseInt(b.max_uses, 10);
+  const maxUses = Number.isInteger(mu) && mu > 0 ? mu : null;
+  await env.DB.prepare('INSERT INTO promo_codes (code, percent, starts_at, expires_at, max_uses, note) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(code, Math.round(percent * 100) / 100, starts, expires, maxUses, clean(b.note, 100)).run();
+  return json({ ok: true, code });
+}
+async function adminPromoSet(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const id = parseInt(b.id, 10);
+  if (!Number.isInteger(id)) throw new HttpError(400, 'Code invalide.');
+  if (b.delete) { await env.DB.prepare('DELETE FROM promo_codes WHERE id = ?').bind(id).run(); return json({ ok: true }); }
+  if (b.active !== undefined) await env.DB.prepare('UPDATE promo_codes SET active = ? WHERE id = ?').bind(b.active ? 1 : 0, id).run();
+  if (b.expires !== undefined) {
+    const e = b.expires ? (isDay(String(b.expires)) ? String(b.expires) + ' 23:59:59' : null) : null;
+    if (b.expires && !e) throw new HttpError(400, 'Date invalide.');
+    await env.DB.prepare('UPDATE promo_codes SET expires_at = ? WHERE id = ?').bind(e, id).run();
+  }
+  if (b.max_uses !== undefined) {
+    const mu = parseInt(b.max_uses, 10);
+    await env.DB.prepare('UPDATE promo_codes SET max_uses = ? WHERE id = ?').bind(Number.isInteger(mu) && mu > 0 ? mu : null, id).run();
+  }
+  return json({ ok: true });
+}
+
 async function createOrder(request, env) {
   const b = await readBody(request);
   const produit = clean(b.produit, 120);
   if (!Object.prototype.hasOwnProperty.call(CATALOG, produit)) throw new HttpError(400, 'Programme inconnu.');
-  const prix = CATALOG[produit];
+  let prix = CATALOG[produit];
+  const prixBase = prix;
+  let promo = null;
+  if (b.promo) { promo = await promoLookup(env, b.promo, produit); prix = promo.final; }
   const methode = ['paypal', 'revolut', 'virement'].includes(b.methode) ? b.methode : null;
   const u = await currentUser(request, env);
   let c;
@@ -348,8 +441,8 @@ async function createOrder(request, env) {
   }
   const tmp = 'T' + hex(crypto.getRandomValues(new Uint8Array(6)));
   const ins = await env.DB.prepare(
-    'INSERT INTO orders (ref, user_id, produit, prix_eur, methode, client_prenom, client_nom, client_tel, client_email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(tmp, u ? u.id : null, produit, prix, methode, c.prenom, c.nom, c.tel, c.email).run();
+    'INSERT INTO orders (ref, user_id, produit, prix_eur, methode, client_prenom, client_nom, client_tel, client_email, promo_code, discount_eur, prix_base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(tmp, u ? u.id : null, produit, prix, methode, c.prenom, c.nom, c.tel, c.email, promo ? promo.code : null, promo ? promo.discount : 0, prixBase).run();
   const id = ins.meta.last_row_id;
   const ref = 'HC-' + String(id).padStart(5, '0');
   await env.DB.prepare('UPDATE orders SET ref = ? WHERE id = ?').bind(ref, id).run();
@@ -357,14 +450,18 @@ async function createOrder(request, env) {
   if (niveau) await env.DB.prepare('UPDATE orders SET niveau = ? WHERE id = ?').bind(niveau, id).run();
   const notes = /^Détente /.test(produit) ? clean(b.notes, 300) : '';
   if (notes) await env.DB.prepare('UPDATE orders SET notes = ? WHERE id = ?').bind(notes, id).run();
-  return json({ ok: true, ref, produit, prix_eur: prix });
+  let free = false;
+  if (promo && prix === 0) {
+    try { await settlePaid(env, id, 'en_attente'); free = true; } catch (e) { console.error('free order', e && e.message); }
+  }
+  return json({ ok: true, ref, produit, prix_eur: prix, prix_base: prixBase, promo: promo ? promo.code : null, free });
 }
 
 async function adminOrders(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
   const { results } = await env.DB.prepare(
-    `SELECT o.id, o.ref, o.produit, o.niveau, o.notes, o.prix_eur, o.methode, o.status, o.created_at, o.paid_at, o.client_prenom, o.client_nom, o.client_tel, o.client_email, o.user_id,
+    `SELECT o.id, o.ref, o.produit, o.niveau, o.notes, o.prix_eur, o.prix_base, o.promo_code, o.discount_eur, o.methode, o.status, o.created_at, o.paid_at, o.client_prenom, o.client_nom, o.client_tel, o.client_email, o.user_id,
             rc.code AS code, rc.used_at AS code_used, od.start_date, od.end_date, od.reminded_at
      FROM orders o LEFT JOIN review_codes rc ON rc.order_id = o.id LEFT JOIN order_dates od ON od.order_id = o.id ORDER BY o.id DESC LIMIT 500`).all();
   for (const r of results) {
@@ -541,6 +638,25 @@ async function autoAttach(env, orderId) {
   } catch (e) { return false; }
 }
 
+/* marque une commande payee (paid_at deja pose ou pose ici) puis livre : code d'avis, dates, fichiers, code app, e-mail */
+async function settlePaid(env, id, beforeStatus, already) {
+  if (!already) await env.DB.prepare(`UPDATE orders SET status = 'payee', paid_at = COALESCE(paid_at, datetime('now')), methode = COALESCE(methode, 'code') WHERE id = ?`).bind(id).run();
+  const code = await codeForOrder(env, id);
+  let sent = null, sendError = null, appCodeOut = null;
+  if (beforeStatus !== 'payee') {
+    const o0 = await env.DB.prepare('SELECT produit, paid_at FROM orders WHERE id = ?').bind(id).first();
+    const mo = monthsFor(o0.produit), st = String(o0.paid_at).slice(0, 10);
+    if (mo) await env.DB.prepare('INSERT OR REPLACE INTO order_dates (order_id, start_date, end_date) VALUES (?, ?, ?)').bind(id, st, addMonths(st, mo)).run();
+    await autoAttach(env, id);
+    const o = await env.DB.prepare('SELECT ref, produit, prix_eur, methode, created_at, paid_at, client_prenom, client_tel, client_email FROM orders WHERE id = ?').bind(id).first();
+    let appCode = null;
+    try { appCode = await ensurePlanCode(env, id, o); } catch (e) { console.error('plan code', e && e.message); }
+    const r = await sendRecap(env, o, code, appCode);
+    sent = r.sent; sendError = r.error || null; if (appCode) appCodeOut = appCode;
+  }
+  return { code, sent, sendError, appCode: appCodeOut };
+}
+
 async function adminMark(request, env) {
   const b = await readBody(request);
   await checkAdmin(env, b.key);
@@ -554,18 +670,8 @@ async function adminMark(request, env) {
     .bind(status, status, id).run();
   let code = null, sent = null, sendError = null, appCodeOut = null;
   if (status === 'payee') {
-    code = await codeForOrder(env, id);
-    if (before.status !== 'payee') {
-      const o0 = await env.DB.prepare('SELECT produit, paid_at FROM orders WHERE id = ?').bind(id).first();
-      const mo = monthsFor(o0.produit), st = String(o0.paid_at).slice(0, 10);
-      if (mo) await env.DB.prepare('INSERT OR REPLACE INTO order_dates (order_id, start_date, end_date) VALUES (?, ?, ?)').bind(id, st, addMonths(st, mo)).run();
-      await autoAttach(env, id);
-      const o = await env.DB.prepare('SELECT ref, produit, prix_eur, methode, created_at, paid_at, client_prenom, client_tel, client_email FROM orders WHERE id = ?').bind(id).first();
-      let appCode = null;
-      try { appCode = await ensurePlanCode(env, id, o); } catch (e) { console.error('plan code', e && e.message); }
-      const r = await sendRecap(env, o, code, appCode);
-      sent = r.sent; sendError = r.error || null; if (appCode) appCodeOut = appCode;
-    }
+    const r = await settlePaid(env, id, before.status, true);
+    ({ code, sent, sendError, appCode: appCodeOut } = r);
   } else await env.DB.prepare('DELETE FROM review_codes WHERE order_id = ? AND used_at IS NULL').bind(id).run();
   return json({ ok: true, code, sent, sendError, appCode: appCodeOut });
 }
@@ -641,8 +747,10 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 /* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
-const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT"];
+const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL"];
 const SCHEMA = [
+  "CREATE TABLE IF NOT EXISTS promo_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE TABLE IF NOT EXISTS promo_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, percent REAL NOT NULL, starts_at TEXT, expires_at TEXT, max_uses INTEGER, active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS order_files (id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, name TEXT NOT NULL, r2_key TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_order_files_order ON order_files(order_id)",
   "CREATE TABLE IF NOT EXISTS app_nutrition (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, day TEXT NOT NULL, label TEXT, kcal REAL, p REAL, c REAL, f REAL, value REAL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -1892,6 +2000,10 @@ export async function onRequest(context) {
       if (path === '/login') return await login(request, env);
       if (path === '/logout') return await logout(request, env);
       if (path === '/orders') return await createOrder(request, env);
+      if (path === '/promo/check') return await promoCheck(request, env);
+      if (path === '/admin/promos') return await adminPromos(request, env);
+      if (path === '/admin/promo-new') return await adminPromoNew(request, env);
+      if (path === '/admin/promo-set') return await adminPromoSet(request, env);
       if (path === '/account/delete') return await deleteAccount(request, env);
       if (path === '/admin/login') return await adminLogin(request, env);
       if (path === '/admin/verify') return await adminVerify(request, env);

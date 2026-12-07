@@ -12,6 +12,39 @@
 .rv{border:1px solid var(--line);border-radius:12px;padding:14px;margin:0 0 12px;background:var(--panel)}
 .rv p{margin:8px 0;white-space:pre-wrap}.pend{border-color:#ffb43a}
 .adm input[type=date]{background:#0a100e;color:#fff;border:1px solid #2c3a36;border-radius:6px;padding:3px;font-size:12px;margin:1px 0}.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f1716;border:1px solid var(--green);padding:10px 16px;border-radius:10px;z-index:99}
+
+#top{display:none}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.filters input,.filters select,.promoform input,.promoform select{background:#0a100e;color:#fff;border:1px solid #2c3a36;border-radius:8px;padding:10px;font-size:14px;font-family:inherit}
+.filters input[type=search]{flex:1 1 280px;min-width:200px}
+.filters .btn{padding:10px 14px;margin:0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:0 0 18px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.kpi b{display:block;font-size:28px;line-height:1.1}.kpi span{display:block;color:#c0cac6;font-size:13px;margin-top:4px}
+.kpi .dl{display:inline-block;margin-top:6px;font-size:12px;font-weight:800;border-radius:99px;padding:2px 8px}
+.dl.up{background:#0e2a18;color:#35ff84}.dl.down{background:#2a0e11;color:#ff6b75}.dl.flat{background:#1b2321;color:#c0cac6}
+.dgrid{align-items:start;display:grid;grid-template-columns:1.6fr 1fr;gap:14px;margin:0 0 18px}
+@media(max-width:900px){.dgrid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;overflow:hidden}
+.card h3{margin:0 0 10px;font-size:16px}
+.todo{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
+.todo button{border:1px solid #ffb43a;background:#241b08;color:#ffcf7a;border-radius:10px;padding:10px 14px;font-weight:800;cursor:pointer}
+.todo .ok{border:1px solid var(--line);background:transparent;color:#c0cac6;border-radius:10px;padding:10px 14px;font-weight:700}
+.hbar{display:grid;grid-template-columns:minmax(90px,170px) 1fr auto;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.hbar i{display:block;height:10px;border-radius:99px;background:var(--green);min-width:2px}
+.hbar em{font-style:normal;color:#c0cac6;white-space:nowrap}
+.badge{display:inline-block;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:800;border:1px solid var(--line)}
+.badge.on{background:#0e2a18;color:#35ff84;border-color:#1c5a33}.badge.off{background:#1b2321;color:#9aa6a2}.badge.warn{background:#2a200a;color:#ffcf7a;border-color:#6b4f12}.badge.bad{background:#2a0e11;color:#ff6b75;border-color:#6b1a22}
+.promoform{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;padding:16px!important;margin:0 0 18px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.pf label{display:block;font-weight:800;font-size:13px;margin:0 0 6px}.pf label small{font-weight:500;color:#9aa6a2}
+.pf input[type=range]{width:100%;accent-color:var(--green)}
+.pf input:not([type=range]),.pf select{width:100%;box-sizing:border-box;margin-top:4px}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0}
+.chips button{padding:4px 10px!important}
+.paid{color:var(--green);font-weight:800}
+.ord-promo{display:inline-block;margin-top:3px;font-size:12px;font-weight:800;color:#ffcf7a}
+.sticky-tabs{position:sticky;top:0;z-index:20;background:#070a09;padding:8px 0}
+.admtabs{position:sticky;top:0;z-index:20;background:#070a09;padding:10px 0;margin:10px 0 18px!important}
 </style></head><body>
 <main class="wrap legal-page" style="max-width:1200px">
 <div class="eyebrow">PRIVÉ</div><h1 style="font-size:40px">ADMINISTRATION</h1>
@@ -19,10 +52,41 @@
 <input id="key" type="password" placeholder="Mot de passe" autocomplete="current-password" style="max-width:420px"><div id="setupBox" hidden><p class="muted">Première connexion : crée ton mot de passe d'administration (10 caractères minimum).</p><input id="npw" type="password" placeholder="Nouveau mot de passe" autocomplete="new-password" style="max-width:420px"><input id="npw2" type="password" placeholder="Confirme le mot de passe" autocomplete="new-password" style="max-width:420px;margin-top:8px"></div><div id="codeBox" hidden><p class="muted">Un code à 3 chiffres vient d'être envoyé à ton adresse e-mail.</p><input id="code" inputmode="numeric" maxlength="3" placeholder="Code à 3 chiffres" autocomplete="one-time-code" style="max-width:220px"></div><div class="buttons"><button class="btn" id="go" type="button">ENTRER</button></div><p class="mini" id="err"></p></div>
 <div id="panel" hidden>
 <div class="stats" id="top"></div>
-<div class="admtabs"><button type="button" data-tab="orders" class="on">Commandes</button><button type="button" data-tab="relances">Relances d'avis <span id="relN"></span></button><button type="button" data-tab="revenus">Revenus</button><button type="button" data-tab="stats">Par programme</button><button type="button" data-tab="reviews">Avis <span id="pendN"></span></button><button type="button" data-tab="codes">Codes d'avis</button><button type="button" data-tab="suivi">Suivi clients</button><button type="button" data-tab="plans">Programmes app <span id="planN"></span></button><button type="button" data-tab="appcodes">Codes app</button><button type="button" data-tab="settings">Paramètres</button></div>
-<section data-pane="orders">
+<div class="admtabs"><button type="button" data-tab="dash" class="on">Tableau de bord <span id="dashN"></span></button><button type="button" data-tab="orders">Commandes</button><button type="button" data-tab="promos">Codes promo</button><button type="button" data-tab="clients">Clients</button><button type="button" data-tab="relances">Relances d'avis <span id="relN"></span></button><button type="button" data-tab="revenus">Revenus</button><button type="button" data-tab="stats">Par programme</button><button type="button" data-tab="reviews">Avis <span id="pendN"></span></button><button type="button" data-tab="codes">Codes d'avis</button><button type="button" data-tab="suivi">Suivi clients</button><button type="button" data-tab="plans">Programmes app <span id="planN"></span></button><button type="button" data-tab="appcodes">Codes app</button><button type="button" data-tab="settings">Paramètres</button></div>
+<section data-pane="dash">
+<div class="buttons"><button class="btn alt" id="dashRefresh" type="button">ACTUALISER</button></div>
+<div id="dashBox"><p class="muted">Chargement…</p></div>
+</section>
+<section data-pane="orders" hidden>
+<div class="filters" id="ofilters">
+<input id="oq" type="search" placeholder="Rechercher : nom, e-mail, référence, programme, code promo…">
+<select id="ost"><option value="">Tous les statuts</option><option value="en_attente">En attente</option><option value="payee">Payées</option><option value="annulee">Annulées</option></select>
+<select id="opr"><option value="">Tous les programmes</option></select>
+<select id="omt"><option value="">Tous les paiements</option><option value="paypal">PayPal</option><option value="revolut">Revolut</option><option value="virement">Virement</option><option value="code">Code promo 100 %</option></select>
+<select id="oper"><option value="">Toute la période</option><option value="7">7 derniers jours</option><option value="30">30 derniers jours</option><option value="month">Ce mois-ci</option><option value="year">Cette année</option></select>
+<select id="osort"><option value="new">Plus récentes</option><option value="old">Plus anciennes</option><option value="high">Montant décroissant</option></select>
+<button class="btn alt" id="oreset" type="button">RÉINITIALISER</button>
+</div>
+<p class="muted" id="ocount"></p>
 <div class="buttons"><button class="btn alt" id="refresh" type="button">ACTUALISER</button><button class="btn alt" id="csv" type="button">EXPORTER EN CSV</button></div>
 <div class="adm"><table class="orders-table" style="width:100%"><thead><tr><th>Réf.</th><th>Date</th><th>Produit</th><th>Prix</th><th>Moyen</th><th>Client</th><th>Statut</th><th>Début / fin</th><th>Code d'avis</th><th>Actions</th></tr></thead><tbody id="rows"></tbody></table></div>
+</section>
+<section data-pane="promos" hidden>
+<p class="muted">Crée des codes de réduction pour le paiement. Un client le saisit dans la fenêtre de paiement ; le prix est recalculé côté serveur, il ne peut pas être modifié par le client. À 100 %, le programme est offert et livré automatiquement.</p>
+<div class="adm promoform">
+<div class="pf"><label for="pmCode">Code <small>(vide = généré)</small></label><input id="pmCode" maxlength="30" placeholder="ex. ETE25" autocapitalize="characters"></div>
+<div class="pf"><label for="pmPct">Réduction : <b id="pmPctV">20</b> %</label><input id="pmPctR" type="range" min="0" max="100" step="1" value="20"><div class="chips"><button type="button" data-pp="10">10 %</button><button type="button" data-pp="20">20 %</button><button type="button" data-pp="30">30 %</button><button type="button" data-pp="50">50 %</button><button type="button" data-pp="100">100 % offert</button></div><input id="pmPct" type="number" min="0" max="100" step="0.5" value="20" style="max-width:110px"></div>
+<div class="pf"><label for="pmDur">Durée de validité</label><select id="pmDur"><option value="">Sans limite</option><option value="1">24 heures</option><option value="3">3 jours</option><option value="7" selected>7 jours</option><option value="14">14 jours</option><option value="30">30 jours</option><option value="90">3 mois</option><option value="365">1 an</option><option value="custom">Nombre de jours…</option><option value="until">Jusqu'à une date…</option></select><input id="pmDays" type="number" min="1" max="3650" placeholder="jours" hidden style="max-width:110px"><input id="pmUntil" type="date" hidden></div>
+<div class="pf"><label for="pmMax">Utilisations max <small>(vide = illimité)</small></label><input id="pmMax" type="number" min="1" placeholder="ex. 50" style="max-width:130px"></div>
+<div class="pf"><label for="pmNote">Note interne</label><input id="pmNote" maxlength="100" placeholder="ex. Story Instagram, ami, concours…"></div>
+<div class="pf"><button class="btn" id="pmNew" type="button">CRÉER LE CODE PROMO</button></div>
+</div>
+<div class="adm"><table class="orders-table" style="width:100%"><thead><tr><th>Code</th><th>Réduction</th><th>Validité</th><th>Utilisations</th><th>Encaissé</th><th>Remises</th><th>État</th><th>Actions</th></tr></thead><tbody id="pmRows"></tbody></table></div>
+</section>
+<section data-pane="clients" hidden>
+<div class="filters"><input id="cq" type="search" placeholder="Rechercher un client : nom, e-mail, téléphone…"><select id="csort"><option value="spent">Plus gros montant</option><option value="last">Dernière commande</option><option value="n">Nombre de commandes</option></select><button class="btn alt" id="ccsv" type="button">EXPORTER LES CLIENTS</button><button class="btn alt" id="cmail" type="button">COPIER LES E-MAILS</button></div>
+<p class="muted" id="ccount"></p>
+<div class="adm"><table class="orders-table" style="width:100%"><thead><tr><th>Client</th><th>Contact</th><th>Commandes</th><th>Total payé</th><th>Dernière commande</th><th>Programmes</th></tr></thead><tbody id="cRows"></tbody></table></div>
 </section>
 <section data-pane="relances" hidden>
 <p class="muted">Clients dont le programme est terminé et qui n'ont pas encore utilisé leur code d'avis. Aucune relance n'est faite avant la fin du programme.</p>

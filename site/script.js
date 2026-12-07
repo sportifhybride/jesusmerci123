@@ -502,15 +502,41 @@ document.addEventListener('DOMContentLoaded', function(){
       dx.hidden = false; document.getElementById('payJump').value = ''; document.getElementById('payGoal').value = '';
     } else if(dx) dx.hidden = true;
   }
+  /* v75 : code promo */
+  function eur(n){ return (Math.round(n*100)/100).toString().replace('.',',') + ' €'; }
+  function majPrix(){
+    var el = document.getElementById('payPrix'); if(!el) return;
+    if(PROG.promo){
+      el.innerHTML = '<s>' + PROG.base + '</s>' + HC.esc(PROG.prix) + '<span class="payoff">-' + HC.esc(String(PROG.promo.percent).replace('.',',')) + ' %</span>';
+    } else el.textContent = PROG.base;
+  }
+  function promoMsg(t, ok){ var m = document.getElementById('payPromoMsg'); if(!m) return; m.textContent = t || ''; m.className = 'promomsg ' + (t ? (ok ? 'ok' : 'ko') : ''); }
+  function promoReset(){ if(!PROG) return; PROG.promo = null; PROG.prix = PROG.base; majPrix(); }
+  function promoAppliquer(){
+    var inp = document.getElementById('payPromo'), code = inp ? inp.value.trim() : '';
+    if(!code){ promoMsg(tt('Saisis un code promo.'), false); return; }
+    var btn = document.getElementById('payPromoBtn'); if(btn) btn.disabled = true;
+    HC.api('/api/promo/check', {code:code, produit:PROG.nom}).then(function(d){
+      PROG.promo = {code:d.code, percent:d.percent}; PROG.prix = eur(d.final);
+      majPrix();
+      promoMsg(d.final === 0 ? tt('Code appliqué : ton programme est offert.') : tt('Code appliqué : ') + '-' + String(d.percent).replace('.',',') + ' %', true);
+    }).catch(function(e){ promoReset(); promoMsg(e.message, false); })
+    .then(function(){ if(btn) btn.disabled = false; });
+  }
+  document.getElementById('payPromoBtn')?.addEventListener('click', promoAppliquer);
+  document.getElementById('payPromo')?.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); promoAppliquer(); } });
+  document.getElementById('payPromo')?.addEventListener('input', function(){ if(PROG && PROG.promo){ promoReset(); promoMsg('', true); } });
   function ouvrir(nom, prix){
-    PROG = {nom:nom, prix:prix};
+    PROG = {nom:nom, prix:prix, base:prix, promo:null};
+    var pi = document.getElementById('payPromo'); if(pi) pi.value = ''; promoMsg('', true);
     document.getElementById('payProgramme').textContent = nom;
     niveauUI(nom);
-    document.getElementById('payPrix').textContent = prix;
+    majPrix();
     document.getElementById('payOk').hidden = true;
     document.getElementById('payForm').hidden = false;
     modale.hidden = false;
     document.body.style.overflow = 'hidden';
+    try{ var qp = new URLSearchParams(location.search).get('promo'); if(qp && pi){ pi.value = qp; promoAppliquer(); } }catch(e){}
   }
   function fermer(){
     modale.hidden = true;
@@ -605,12 +631,15 @@ document.addEventListener('DOMContentLoaded', function(){
        ses informations partent aussi par WhatsApp. */
     return etape
       .then(function(){
-        var appel = HC.api('/api/orders', {produit:PROG.nom, methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', notes:(DET_RX.test(PROG.nom) ? ('Détente actuelle : ' + document.getElementById('payJump').value + ' cm · Objectif : ' + document.getElementById('payGoal').value.trim()) : ''), client:{prenom:p, nom:n, tel:t, email:m}});
+        var appel = HC.api('/api/orders', {produit:PROG.nom, promo:(PROG.promo ? PROG.promo.code : ''), methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', notes:(DET_RX.test(PROG.nom) ? ('Détente actuelle : ' + document.getElementById('payJump').value + ' cm · Objectif : ' + document.getElementById('payGoal').value.trim()) : ''), client:{prenom:p, nom:n, tel:t, email:m}});
         var limite = new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('delai')); }, 6000); });
         return Promise.race([appel, limite]);
       })
-      .then(function(d){ PROG.ref = d.ref; PROG.enregistree = true; })
-      .catch(function(){ PROG.ref = 'à confirmer'; PROG.enregistree = false; })
+      .then(function(d){ PROG.ref = d.ref; PROG.enregistree = true; PROG.free = !!d.free; if(typeof d.prix_eur === 'number' && PROG.promo) PROG.prix = eur(d.prix_eur); })
+      .catch(function(e){
+        if(PROG.promo && e && /promo/i.test(e.message || '')){ var msg = e.message; promoReset(); promoMsg(msg, false); erreur(msg + ' ' + tt('Le prix normal est rétabli.')); throw new Error('promo'); }
+        PROG.ref = 'à confirmer'; PROG.enregistree = false; PROG.free = false;
+      })
       .then(function(){
         PROG.p = p; PROG.n = n; PROG.t = t; PROG.m = m;
         document.getElementById('payForm').hidden = true;
@@ -622,7 +651,7 @@ document.addEventListener('DOMContentLoaded', function(){
 
   function infoWA(){
     var msg = 'Bonjour Victor, voici ma commande.\n\nPrénom : ' + PROG.p + '\nNom : ' + PROG.n + '\nTéléphone : ' + PROG.t + '\nEmail : ' + PROG.m +
-      '\nProgramme : ' + PROG.nom + '\nPrix : ' + PROG.prix + '\nMoyen de paiement : ' + PROG.methode + '\nRéférence : ' + PROG.ref;
+      '\nProgramme : ' + PROG.nom + '\nPrix : ' + PROG.prix + (PROG.promo ? ' (code ' + PROG.promo.code + ')' : '') + '\nMoyen de paiement : ' + PROG.methode + '\nRéférence : ' + PROG.ref;
     if(window.HC_EXTRA) msg += '\n\n' + window.HC_EXTRA();
     return 'https://wa.me/33767927163?text=' + encodeURIComponent(msg);
   }
@@ -637,9 +666,13 @@ document.addEventListener('DOMContentLoaded', function(){
     setTimeout(function(){ window.location.href = url; }, delai);
   }
 
+  function offert(){
+    document.getElementById('payOk').innerHTML = '<p><b>Merci !</b> Commande <b>' + PROG.ref + '</b> validée : ton programme est offert grâce au code <b>' + HC.esc(PROG.promo.code) + '</b>.</p><p class="muted">Tu reçois ton récapitulatif et ton programme par e-mail dans quelques instants. Pense à vérifier tes spams.</p>';
+  }
   document.getElementById('payGo')?.addEventListener('click', function(){
     PROG.methode = 'paypal';
     valider().then(function(){
+      if(PROG.free){ offert(); return; }
       var montant = String(PROG.prix).replace(/[^0-9,\.]/g,'').replace(',','.');
       finir('Redirection vers PayPal…', 'https://www.paypal.me/' + PAYPAL_ME + '/' + montant + 'EUR', 'CONTINUER VERS PAYPAL', 1800);
     }).catch(function(){});
@@ -649,6 +682,7 @@ document.addEventListener('DOMContentLoaded', function(){
   document.getElementById('payVirement')?.addEventListener('click', function(){
     PROG.methode = 'virement';
     valider().then(function(){
+      if(PROG.free){ offert(); return; }
       var msg = 'Bonjour Victor, je souhaite payer par virement bancaire.\n\nPrénom : ' + PROG.p + '\nNom : ' + PROG.n + '\nTéléphone : ' + PROG.t + '\nEmail : ' + PROG.m + '\nProgramme : ' + PROG.nom + '\nPrix : ' + PROG.prix + '\nRéférence : ' + PROG.ref + '\n\nPeux-tu m\'envoyer ton IBAN ?' + (window.HC_EXTRA ? '\n\n' + window.HC_EXTRA() : '');
       var url = 'https://wa.me/33767927163?text=' + encodeURIComponent(msg);
       document.getElementById('payOk').innerHTML = (PROG.enregistree ? '<p><b>Merci !</b> Commande <b>' + PROG.ref + '</b> enregistrée. Ouverture de WhatsApp…</p>' : '<p><b>Merci !</b> Ouverture de WhatsApp…</p>') +
@@ -660,6 +694,7 @@ document.addEventListener('DOMContentLoaded', function(){
   btnRev?.addEventListener('click', function(){
     PROG.methode = 'revolut';
     valider().then(function(){
+      if(PROG.free){ offert(); return; }
       finir('Ouverture de Revolut…', 'https://revolut.me/' + REVOLUT_ME, 'CONTINUER VERS REVOLUT', 2400);
     }).catch(function(){});
   });

@@ -774,3 +774,14 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .lessons{list-style:none;padding:0;margin:18px 0;display:grid;gap:10px}.lessons li{display:flex;gap:14px;align-items:baseline;border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:var(--panel)}.lessons b{min-width:120px;color:var(--green)}.lessons span{color:#c9d2cf}@media(max-width:600px){.lessons li{flex-direction:column;gap:2px}}
 
 .seo-about{padding:10px 0 70px;max-width:820px}.seo-about h2{font-size:clamp(24px,3vw,34px);margin:0 0 10px}.seo-about p{color:#bcc5c2}
+
+/* v75 - code promo */
+.payprix s{font-size:18px;font-weight:700;color:#8d9895;margin-right:10px}
+.payprix .payoff{display:inline-block;margin-left:10px;font-size:13px;font-weight:800;background:var(--green);color:#041108;border-radius:99px;padding:3px 10px;vertical-align:middle}
+.paypromo{margin:0 0 14px}
+.promorow{display:flex;gap:8px}
+.promorow input{flex:1;min-width:0;background:#070a09;border:1px solid #35423e;color:#fff;padding:12px;border-radius:8px;font-size:14px;letter-spacing:.06em;text-transform:uppercase}
+.promobtn{background:#0a100e;border:1px solid var(--green);color:var(--green);padding:0 16px;border-radius:8px;font-weight:800;font-size:13px;cursor:pointer}
+.promobtn:hover{background:var(--green);color:#041108}
+.promomsg{margin:6px 0 0;font-size:13px;font-weight:700;line-height:1.4;min-height:0}
+.promomsg:empty{display:none}.promomsg.ok{color:var(--green)}.promomsg.ko{color:#ff9a9a}
