@@ -74,14 +74,14 @@ function view(){
   var h='<div class="top">'+A.brand()+'</div><h1>'+esc(t('t_evo'))+'</h1><p class="muted" style="margin-bottom:12px">'+esc(t('ev_sub'))+'</p>'
    +'<div class="seg">'+tabs.map(function(x){return '<button type="button" data-es="'+x[0]+'" class="'+(seg===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>';
   if(!N().ready())return h+'<div class="card"><p class="muted" style="margin:0">…</p></div>';
-  return h+(seg==='body'?bodyBody():seg==='sport'?window.HC_TRAIN.progress():nsBody());
+  return h+(seg==='body'?bodyBody():seg==='sport'?((window.HC_PLAN?window.HC_PLAN.progress():'')+window.HC_TRAIN.progress()):nsBody());
 }
 function bind(root){
   [].forEach.call(root.querySelectorAll('[data-es]'),function(b){b.onclick=function(){seg=b.dataset.es;A.refresh()}});
   [].forEach.call(root.querySelectorAll('[data-er]'),function(b){b.onclick=function(){range=+b.dataset.er;A.refresh()}});
   [].forEach.call(root.querySelectorAll('[data-ev]'),function(b){b.onclick=function(){if(b.dataset.ev==='goto')A.go('nutri');else if(b.dataset.ev==='remind')window.HC_REMIND.open();else N().openAdd(b.dataset.ev)}});
   [].forEach.call(root.querySelectorAll('[data-ed]'),function(b){b.onclick=function(){A.api('app/nutri-del',{id:+b.dataset.ed}).then(N().load).then(A.refresh).catch(function(){A.toast(t('net_err'))})}});
-  if(seg==='sport')window.HC_TRAIN.bind(root);
+  if(seg==='sport'){window.HC_TRAIN.bind(root);if(window.HC_PLAN)window.HC_PLAN.bind(root)}
 }
 window.HC_EVO={view:view,sleepView:sleepView,bind:bind};
 })();

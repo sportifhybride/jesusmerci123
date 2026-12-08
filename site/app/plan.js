@@ -17,6 +17,39 @@ function results(){
   return '<div class="card"><div class="lbl">'+esc(t('pl_res'))+'</div><div class="kv head"><span></span><span>S1</span><span>S9</span><b>'+esc(t('pl_diff'))+'</b></div>'
    +keys.map(function(k){var a=js[k][1],b=js[k][9],d=(a!=null&&b!=null)?(b-a):null;return '<div class="kv" style="font-size:13px"><span style="flex:1">'+esc(k)+'</span><span>'+(a!=null?a+' cm':'–')+'</span><span>'+(b!=null?b+' cm':'–')+'</span><b>'+(d!=null?(d>=0?'+':'')+d.toFixed(1)+' cm':'–')+'</b></div>'}).join('')+'</div>';
 }
+var px='';
+function parseKg(v){
+  var best=0,m,rx=/(\d+(?:[.,]\d+)?)\s*[×x]\s*\d+/g;v=String(v||'');
+  while((m=rx.exec(v))){var k=parseFloat(m[1].replace(',','.'));if(k>best)best=k}
+  if(!best){var o=/^\s*(\d+(?:[.,]\d+)?)\s*(?:kg)?\s*$/i.exec(v);if(o)best=parseFloat(o[1].replace(',','.'))}
+  return best;
+}
+function progress(){
+  if(!P||!P.started||!P.weeks)return '';
+  var logs={};(P.logs||[]).forEach(function(l){logs[l.week+'|'+l.k]=l.v});
+  var ex={},done={};
+  P.weeks.forEach(function(w){if(w.locked||!w.sessions)return;
+    w.sessions.forEach(function(se,i){var j=0;se.blocks.forEach(function(b){b.rows.forEach(function(r){
+      var v=logs[w.w+'|s'+i+'r'+(j++)];if(!v)return;done[w.w]=1;var kg=parseKg(v);if(kg>0){var e=ex[r.n]=ex[r.n]||{};if(!e[w.w]||kg>e[w.w])e[w.w]=kg}})})});
+  });
+  var names=Object.keys(ex).sort(function(a,b){return Object.keys(ex[b]).length-Object.keys(ex[a]).length});
+  var nd=Object.keys(done).length;
+  var h='<div class="sechead"><h2>'+esc(t('pp_t'))+'</h2></div><div class="card"><div class="lbl">'+esc(t('pp_weeks').replace('{n}',String(nd)).replace('{t}',String(P.total||9)))+'</div><div class="pbar">';
+  for(var w=1;w<=(P.total||9);w++)h+='<span class="'+(done[w]?'on':w<=P.unlocked?'open':'')+'"><i>'+w+'</i></span>';
+  h+='</div></div>';
+  if(!names.length)h+='<div class="card"><p class="small muted" style="margin:0">'+esc(t('pp_none'))+'</p></div>';
+  else{
+    if(!ex[px])px=names[0];
+    var pts=Object.keys(ex[px]).map(Number).sort(function(a,b){return a-b}).map(function(w){return {x:w,y:ex[px][w],l:t('pp_wk')+w}});
+    var last=pts[pts.length-1],first=pts[0],d=last.y-first.y,nf=function(v){return String(Math.round(v*10)/10).replace('.',',')};
+    h+='<div class="card"><div class="field"><label for="plpx">'+esc(t('pp_ex'))+'</label><select id="plpx">'+names.map(function(n){return '<option value="'+esc(n)+'"'+(n===px?' selected':'')+'>'+esc(n)+'</option>'}).join('')+'</select></div>'
+     +'<div class="row2"><div><div class="lbl">'+esc(t('pp_best'))+'</div><div class="big2" style="color:var(--sig)">'+nf(Math.max.apply(null,pts.map(function(p){return p.y})))+'<small> kg</small></div></div>'
+     +(pts.length>1?'<div><div class="lbl">'+esc(t('pp_gain').replace('{w}',String(first.x)))+'</div><div class="big2" style="color:'+(d>=0?'#6fe39a':'#ff9a3c')+'">'+(d>=0?'+':'−')+nf(Math.abs(d))+'<small> kg</small></div></div>':'')+'</div>'
+     +(pts.length>1?'<div class="chart">'+U.line(pts,'#42ff8b',nf)+'</div>':'')+'</div>';
+  }
+  if(P.jumps)h+=results();
+  return h;
+}
 function card(){
   if(!loaded&&!loading)load();
   if(!P)return '';
@@ -35,6 +68,7 @@ function card(){
     if(w.locked)return '<div class="item" style="opacity:.55;cursor:default"><span class="ib">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pl_w'))+' '+w.w+' · '+esc(w.label||'')+'</b><span>'+esc(t('pl_opens').replace('{n}',String(daysTo(w.w))))+'</span></span></div>';
     return '<div class="item" data-plw="'+w.w+'"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pl_w'))+' '+w.w+' · '+esc(w.label||'')+'</b><span>'+esc(w.kind==='test'?t('pl_test'):w.kind==='deload'?t('pl_deload'):w.kind==='taper'?t('pl_taper'):t('pl_work'))+'</span></span><span class="chev">'+ic('right',16)+'</span></div>';
   }).join('');
+  h+=progress();
   if(P.jumps)h+='<div class="item" data-go="tools" data-tool-go="jump"><span class="ib r">'+ic('bolt',20)+'</span><span class="tx"><b>'+esc(t('tl_jump'))+'</b><span>'+esc(t('tl_jump_d'))+'</span></span><span class="chev">'+ic('right',16)+'</span></div><div class="item" id="plvid"><span class="ib">'+ic('plus',20)+'</span><span class="tx"><b>'+esc(t('pl_vid'))+'</b><span>'+P.videos.length+'/3</span></span><span class="chev">'+ic('right',16)+'</span></div>'+results();
   return h+advBtn();
 }
@@ -107,7 +141,8 @@ function bind(root){
   [].forEach.call(root.querySelectorAll('[data-plw]'),function(b){b.onclick=function(){openWeek(+b.dataset.plw)}});
   var a=$('pladv');if(a)a.onclick=openAdvice;
   var v=$('plvid');if(v)v.onclick=openVideos;
+  var x=$('plpx');if(x)x.onchange=function(){px=x.value;A.refresh()};
 }
 function reset(){P=null;loaded=false;loading=false}
-window.HC_PLAN={slug:function(){return P?P.slug:null},card:card,bind:bind,reload:reload,reset:reset,badge:function(){return P?((P.newWeek?1:0)+(P.unseenAdvice||0)):0}};
+window.HC_PLAN={progress:progress,slug:function(){return P?P.slug:null},card:card,bind:bind,reload:reload,reset:reset,badge:function(){return P?((P.newWeek?1:0)+(P.unseenAdvice||0)):0}};
 })();
