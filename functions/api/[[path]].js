@@ -561,26 +561,43 @@ function parisDate(sqlUtc) {
 }
 function recapText(o, code, site, appCode) {
   return ['Bonjour ' + (o.client_prenom || '') + ',', '', 'Merci pour ta commande chez Hybride Coaching !', '',
-    'RÉCAPITULATIF DE COMMANDE', 'Référence : ' + o.ref, 'Produit : ' + o.produit, 'Prix : ' + o.prix_eur + ' €',
+    'RÉCAPITULATIF DE COMMANDE', 'Référence : ' + o.ref, 'Produit : ' + o.produit, 'Prix payé : ' + o.prix_eur + ' €' + (o.promo_code ? ' (code promo ' + o.promo_code + ', -' + (o.discount_eur || 0) + ' €)' : ''),
     'Mode de paiement : ' + (PAYLBL[o.methode] || o.methode || '-'),
     'Commande passée le : ' + parisDate(o.created_at), 'Paiement confirmé le : ' + parisDate(o.paid_at), '',
-    ...(appCode ? ['Ton code pour l’application (personnel, utilisation unique, non partageable) : ' + appCode, 'Ouvre l’application ici : ' + site + '/app/', 'Ton programme s’ouvrira dans l’application. La semaine 1 démarre quand tu appuies sur « Démarrer mon programme », puis une nouvelle semaine s’ouvre automatiquement tous les 7 jours.', ''] : []),
+    ...(appCode ? ['TON PROGRAMME EST DANS L’APPLICATION', 'Touche ce lien pour l’ouvrir : ' + site + '/app/?code=' + appCode, 'Tu es connecté directement : pas de compte à créer, pas de mot de passe. Garde ce lien et cet e-mail pour te reconnecter sur un autre téléphone.', '(Si besoin, ton code personnel : ' + appCode + ')', 'La semaine 1 démarre quand tu appuies sur « Démarrer mon programme », puis une nouvelle semaine s’ouvre automatiquement tous les 7 jours.', ''] : (o.hasFile ? ['Ton programme est en pièce jointe de cet e-mail (PDF).', ''] : [])),
     'Ton code pour laisser un avis (usage unique) : ' + code, 'Tu peux le saisir ici : ' + site + '/avis.html', '',
     'Victor Castillo · Hybride Coaching'].join('\n');
 }
 /* tous les recapitulatifs partent par e-mail (service Resend, actif seulement si les cles sont configurees) */
-async function sendMail(env, to, subject, text) {
+async function sendMail(env, to, subject, text, attachments) {
   if (!to || !env.RESEND_API_KEY || !env.MAIL_FROM) return { sent: null };
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST', headers: { authorization: 'Bearer ' + env.RESEND_API_KEY, 'content-type': 'application/json' },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }) });
+      body: JSON.stringify(Object.assign({ from: env.MAIL_FROM, to: [to], subject, text }, attachments && attachments.length ? { attachments } : {})) });
     return r.ok ? { sent: 'email' } : { sent: null, error: 'E-mail refusé (' + r.status + ')' };
   } catch (e) { return { sent: null, error: 'Envoi impossible' }; }
 }
 const SITE = 'https://sportifhybride.com';
-async function sendRecap(env, o, code, appCode) {
-  return sendMail(env, o.client_email, 'Ta commande ' + o.ref + ' · Hybride Coaching', recapText(o, code, SITE, appCode));
+function pdfB64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+/* programme sans suivi : le PDF du niveau choisi part en piece jointe (avec suivi : tout est dans l'appli) */
+async function orderAttachments(env, orderId) {
+  const out = [];
+  try {
+    const { results } = await env.DB.prepare('SELECT name, r2_key, size FROM order_files WHERE order_id = ? ORDER BY id LIMIT 3').bind(orderId).all();
+    let total = 0;
+    for (const f of results) {
+      if (total + (f.size || 0) > 15 * 1024 * 1024) break;
+      const obj = await env.FILES.get(f.r2_key); if (!obj) continue;
+      const buf = await new Response(obj.body).arrayBuffer(); total += buf.byteLength;
+      out.push({ filename: f.name.replace(/[^\w .()\-éèêàçôûîïÉ]/g, '_'), content: pdfB64(buf) });
+    }
+  } catch (e) { console.error('attachments', e && e.message); }
+  return out;
+}
+async function sendRecap(env, o, code, appCode, orderId) {
+  const att = !appCode && orderId && env.FILES && !isSuivi(o.produit) ? await orderAttachments(env, orderId) : [];
+  return sendMail(env, o.client_email, 'Ta commande ' + o.ref + ' · Hybride Coaching', recapText(Object.assign({}, o, { hasFile: att.length > 0 }), code, SITE, appCode), att);
 }
 function monthsFor(produit) {
   if (/^Coaching course à pied, 2 mois/.test(produit)) return 2;
@@ -648,10 +665,10 @@ async function settlePaid(env, id, beforeStatus, already) {
     const mo = monthsFor(o0.produit), st = String(o0.paid_at).slice(0, 10);
     if (mo) await env.DB.prepare('INSERT OR REPLACE INTO order_dates (order_id, start_date, end_date) VALUES (?, ?, ?)').bind(id, st, addMonths(st, mo)).run();
     await autoAttach(env, id);
-    const o = await env.DB.prepare('SELECT ref, produit, prix_eur, methode, created_at, paid_at, client_prenom, client_tel, client_email FROM orders WHERE id = ?').bind(id).first();
+    const o = await env.DB.prepare('SELECT ref, produit, prix_eur, promo_code, discount_eur, methode, created_at, paid_at, client_prenom, client_tel, client_email FROM orders WHERE id = ?').bind(id).first();
     let appCode = null;
     try { appCode = await ensurePlanCode(env, id, o); } catch (e) { console.error('plan code', e && e.message); }
-    const r = await sendRecap(env, o, code, appCode);
+    const r = await sendRecap(env, o, code, appCode, id);
     sent = r.sent; sendError = r.error || null; if (appCode) appCodeOut = appCode;
   }
   return { code, sent, sendError, appCode: appCodeOut };

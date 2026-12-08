@@ -654,7 +654,12 @@ document.addEventListener('DOMContentLoaded', function(){
       });
   }
 
-  var recu = ' Après le paiement, envoie ton reçu à castillovictor77600@gmail.com ou sur WhatsApp en rappelant ta référence pour recevoir ton programme.';
+  function recuTxt(){
+    var s = / \+ suivi$/.test(PROG.nom);
+    return (s ? tt('Dès que ton paiement est confirmé, tu reçois un e-mail avec un lien : ton programme s’ouvre directement dans l’application, sans compte ni mot de passe.')
+              : tt('Dès que ton paiement est confirmé, tu reçois un e-mail avec ton reçu (montant, moyen de paiement, heure) et ton programme en PDF en pièce jointe.'))
+      + ' ' + tt('Pour aller plus vite, envoie ton reçu à castillovictor77600@gmail.com ou sur WhatsApp en rappelant ta référence.');
+  }
 
   function infoWA(){
     var msg = 'Bonjour Victor, voici ma commande.\n\nPrénom : ' + PROG.p + '\nNom : ' + PROG.n + '\nTéléphone : ' + PROG.t + '\nEmail : ' + PROG.m +
@@ -667,7 +672,7 @@ document.addEventListener('DOMContentLoaded', function(){
     var intro = PROG.enregistree
       ? '<p><b>Merci !</b> Commande <b>' + PROG.ref + '</b> enregistrée. ' + action + '</p>'
       : '<p><b>Merci !</b> ' + action + '</p>';
-    document.getElementById('payOk').innerHTML = intro + '<p class="muted">' + recu + '</p>' +
+    document.getElementById('payOk').innerHTML = intro + '<p class="muted">' + recuTxt() + '</p>' +
       '<p><a class="btn" href="' + url + '">' + label + '</a></p>' +
       '<p><a class="btn alt" target="_blank" rel="noopener" href="' + infoWA() + '">M’ENVOYER MES INFOS SUR WHATSAPP</a></p>';
     setTimeout(function(){ window.location.href = url; }, delai);

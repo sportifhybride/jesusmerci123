@@ -142,3 +142,5 @@ input[type=time],input[type=date]{width:100%;background:#0f1514;border:1px solid
 .tour.inst{align-items:start;overflow-y:auto;padding:20px 16px 28px;place-items:start center}.inst-in{text-align:left;margin:auto}.inst-in h2{font-size:28px;margin:6px 0 8px}.inst-in p{margin:0 0 12px}.insl{padding-left:22px;margin:0 0 14px}.insl li{margin:0 0 10px;line-height:1.5}.insl li::marker{color:var(--sig);font-weight:800}.inst-f{margin-top:16px}
 .tour.inst{background:#07100d}.inst-in h2{font-size:24px;line-height:1.1}
 .stats:has(.stat:nth-child(4)){grid-template-columns:repeat(2,1fr)}
+
+.item.own{background:linear-gradient(180deg,rgba(53,255,132,.2),rgba(53,255,132,.07));border-color:var(--sig);box-shadow:0 0 0 1px rgba(53,255,132,.35),0 10px 30px rgba(53,255,132,.12)}.item.own .ib.f{background:var(--sig);color:#041108}.item.own .tx b{color:#fff}.item.own .pill{background:var(--sig);color:#041108;border-color:var(--sig)}

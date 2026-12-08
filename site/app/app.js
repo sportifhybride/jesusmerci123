@@ -23,6 +23,12 @@ function gatePlans(){
     return '<a class="btn alt" style="justify-content:space-between;text-decoration:none" target="_blank" rel="noopener" href="'+WA+'?text='+encodeURIComponent(t('pl_msg').replace('{n}',String(p[0])))+'"><span>'+esc(t(p[2]))+'</span><b>'+p[1]+'</b></a>'}).join('')+'</div>';
 }
 function gate(){
+  var mc=/[?&](?:code|c)=(APP-[A-Z0-9]{4}-?[A-Z0-9]{4})/i.exec(location.search);
+  if(mc&&!gate.tried){gate.tried=1;var cd=mc[1].toUpperCase();if(cd.length===12)cd=cd.slice(0,8)+'-'+cd.slice(8);
+    try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}
+    root.innerHTML='<main class="screen gate">'+brand()+'<p class="muted" style="margin-top:40px">…</p></main>';
+    return api('app/login',{code:cd,lang:lang}).then(function(d){user=d.user;if(user.lang&&LANGS.indexOf(user.lang)>=0&&!localStorage.getItem('hc_app_lang'))setLang(user.lang);return api('app/me').then(function(m){strava=m.strava||strava;access=m.access||null;streakD=m.streak_days||0;bestD=m.best_streak||0}).catch(function(){})}).then(function(){start()}).catch(function(){gate()});
+  }
   root.innerHTML='<main class="screen gate">'+brand()+'<div class="eyebrow" style="margin-top:34px">'+esc(t('gate_eyebrow'))+'</div><h1>'+esc(t('gate_title'))+'</h1><p>'+esc(t('gate_text'))+'</p>'
   +'<div class="field"><label for="code">'+esc(t('code_label'))+'</label><div class="codebox"><span>APP-</span><input id="code" class="code-in" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="'+esc(t('code_ph'))+'"></div></div>'
   +'<button class="btn" id="go" type="button">'+esc(t('enter'))+'</button><div class="err" id="err"></div>'

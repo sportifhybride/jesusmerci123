@@ -91,5 +91,5 @@ function bind(root){
   var v=$('plvid');if(v)v.onclick=openVideos;
 }
 function reset(){P=null;loaded=false;loading=false}
-window.HC_PLAN={card:card,bind:bind,reload:reload,reset:reset,badge:function(){return P?((P.newWeek?1:0)+(P.unseenAdvice||0)):0}};
+window.HC_PLAN={slug:function(){return P?P.slug:null},card:card,bind:bind,reload:reload,reset:reset,badge:function(){return P?((P.newWeek?1:0)+(P.unseenAdvice||0)):0}};
 })();

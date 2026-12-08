@@ -10,13 +10,18 @@ function $(id){return document.getElementById(id)}
 function T(){return window.HC_TRAIN.u}
 function load(){if(loading)return;loading=true;failed=false;A.api('app/programs').then(function(d){mine=d.programs||[];loaded=true}).catch(function(){failed=true;loaded=true}).then(function(){loading=false;A.refresh()})}
 function reset(){mine=[];loaded=false;failed=false;if(window.HC_PLAN)window.HC_PLAN.reset()}
+var OWN={'detente-salle':'detente_salle','detente-maison':'detente_ext','performance-salle':'perf_salle','performance-maison':'perf_ext'};
+function ownId(){var sl=window.HC_PLAN&&window.HC_PLAN.slug&&window.HC_PLAN.slug();return sl?(OWN[sl]||String(sl).replace(/-/g,'_')):null}
 function body(){
   if(!loaded&&!loading)load();
   var h=(window.HC_PLAN?window.HC_PLAN.card():'')+'<p class="small muted" style="margin:0 0 12px">'+esc(t('pg_intro'))+'</p>';
   if(mine.length){
     h+='<div class="sechead"><h2>'+esc(t('pg_mine'))+'</h2></div>'+mine.map(function(p){return '<div class="item" data-pm="'+p.id+'" style="cursor:pointer"><span class="ib">'+ic('train',20)+'</span><span class="tx"><b>'+esc(p.name)+'</b><span>'+p.days.length+' '+esc(t('pg_days'))+'</span></span><span class="chev">'+ic('right',16)+'</span></div>'}).join('');
   }
-  h+=CAT.map(function(g){return '<div class="sechead"><h2>'+esc(t('pgg_'+g[0]))+'</h2></div>'+g[1].map(function(id){return '<div class="item" data-pc="'+id+'" style="cursor:pointer"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pg_'+id))+'</b><span>'+esc(t('pg_'+id+'_d'))+'</span></span><span class="pill'+(FORCE.indexOf(id)>=0?'':' none')+'">'+esc(t(FORCE.indexOf(id)>=0?'pg_avail':'pg_soon'))+'</span></div>'}).join('')}).join('');
+  var own=ownId();
+  var groups=CAT.map(function(g){return [g[0],own&&g[1].indexOf(own)>=0?[own].concat(g[1].filter(function(x){return x!==own})):g[1]]});
+  if(own)groups.sort(function(a,b){return (a[1][0]===own?0:1)-(b[1][0]===own?0:1)});
+  h+=groups.map(function(g){return '<div class="sechead"><h2>'+esc(t('pgg_'+g[0]))+'</h2></div>'+g[1].map(function(id){var mineP=id===own;return '<div class="item'+(mineP?' own':'')+'" data-pc="'+id+'"'+(mineP?' data-own="1"':'')+' style="cursor:pointer"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pg_'+id))+'</b><span>'+esc(t('pg_'+id+'_d'))+'</span></span><span class="pill'+(mineP||FORCE.indexOf(id)>=0?'':' none')+'">'+esc(mineP?'Ton programme':t(FORCE.indexOf(id)>=0?'pg_avail':'pg_soon'))+'</span></div>'}).join('')}).join('');
   h+='<p class="small muted" style="margin:22px 2px 0;text-align:center">'+esc(t('pg_scan_q'))+' <a href="#" data-pscan="1" style="color:var(--mut);text-decoration:underline">'+esc(t('pg_scan_a'))+'</a></p>';
   return h;
 }
@@ -80,7 +85,7 @@ function openScan(){
 }
 function bind(root){
   if(window.HC_PLAN)window.HC_PLAN.bind(root);
-  [].forEach.call(root.querySelectorAll('[data-pc]'),function(b){b.onclick=function(){openSoon(b.dataset.pc)}});
+  [].forEach.call(root.querySelectorAll('[data-pc]'),function(b){b.onclick=function(){if(b.dataset.own){window.scrollTo({top:0,behavior:'smooth'});return}openSoon(b.dataset.pc)}});
   [].forEach.call(root.querySelectorAll('[data-pm]'),function(b){b.onclick=function(){openMine(+b.dataset.pm)}});
   var s=root.querySelector('[data-pscan]');if(s)s.onclick=function(e){e.preventDefault();openScan()};
 }
