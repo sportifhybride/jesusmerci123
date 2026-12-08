@@ -4,12 +4,12 @@
 var A=window.HC_APP,t=A.t,esc=A.esc,U=window.HC_UI,P=null,loaded=false,loading=false,sheet=null;
 function ic(n,s){return U.icon(n,s||20)}
 function $(id){return document.getElementById(id)}
-function load(){if(loading)return;loading=true;A.api('app/plan').then(function(d){P=d.plan||null}).catch(function(){}).then(function(){loaded=true;loading=false;A.refresh()})}
+function load(){if(loading)return;loading=true;var lq=A.lang();A.api('app/plan?lang='+lq).then(function(d){P=d.plan||null;if(P)P._l=lq}).catch(function(){}).then(function(){loaded=true;loading=false;A.refresh()})}
 function reload(){loaded=false;loading=false;P=null;load()}
 function close(){if(sheet){sheet.close();sheet=null}}
 function open(id){close();sheet=window.HC_TRAIN.u.openSheet(true,id);sheet.sh.classList.add('pad');sheet.bg.onclick=close;return sheet}
 function head(title){return '<div class="grab"></div><div class="sh-head"><h2>'+esc(title)+'</h2><button class="iconbtn" type="button" data-x="1" aria-label="close">'+ic('x')+'</button></div>'}
-function lvl(n){return {debutant:'Débutant',intermediaire:'Intermédiaire',avance:'Avancé'}[n]||n}
+function lvl(n){var L={fr:{debutant:'Débutant',intermediaire:'Intermédiaire',avance:'Avancé'},en:{debutant:'Beginner',intermediaire:'Intermediate',avance:'Advanced'},es:{debutant:'Principiante',intermediaire:'Intermedio',avance:'Avanzado'}};return (L[A.lang()]||L.fr)[n]||n}
 function daysTo(w){return Math.max(0,(w-1)*7-P.day)}
 function results(){
   var js={};P.tests.forEach(function(r){(js[r.jump]=js[r.jump]||{})[r.week]=r.cm});
@@ -51,6 +51,7 @@ function progress(){
   return h;
 }
 function card(){
+  if(loaded&&P&&P._l&&P._l!==A.lang()&&!loading){loaded=false}
   if(!loaded&&!loading)load();
   if(!P)return '';
   var h='<div class="sechead"><h2>'+esc(t('pl_title'))+'</h2></div>';
@@ -78,8 +79,8 @@ function restSec(x){var m=/^(\d+)\s*min(?:\s*(\d+))?/.exec(x||'');if(m)return +m
 function parseRow(r,blockName){
   var m=/(\d+)\s*[×x]\s*(\d+)(?:\s*[-–]\s*(\d+))?/.exec(r.p||'');if(!m)return null;
   var sets=Math.min(+m[1],8),reps=+m[2];if(!(sets>=1&&reps>=1&&reps<=40))return null;
-  var abs=/abdo/i.test(blockName||''),rest=abs?45:reps<=5?180:reps<=8?120:90;
-  var rm=/(?:repos|récup\w*)\s*(\d+)\s*(min|s)/i.exec((r.p||'')+' '+(r.c||''));if(rm)rest=Math.min(300,rm[2].toLowerCase()==='min'?+rm[1]*60:+rm[1]);
+  var abs=/abdo|\babs\b/i.test(blockName||''),rest=abs?45:reps<=5?180:reps<=8?120:90;
+  var rm=/(?:repos|récup\w*|rest|descanso)\s*(\d+)\s*(min|s)/i.exec((r.p||'')+' '+(r.c||''));if(rm)rest=Math.min(300,rm[2].toLowerCase()==='min'?+rm[1]*60:+rm[1]);
   var rr=restSec(r.r);if(rr)rest=Math.min(300,rr);
   return {name:r.n,sets:sets,reps:reps,rest:rest};
 }
@@ -134,7 +135,7 @@ function openVideos(){
     vv.onloadedmetadata=function(){var dur=vv.duration;URL.revokeObjectURL(url);if(dur>31){draw(t('pl_vlong'));return}
       $('plvm').textContent=t('pl_vsend');
       fetch('/api/app/plan-video',{method:'POST',credentials:'same-origin',headers:{'content-type':f.type||'video/mp4','x-name':encodeURIComponent(f.name||'video'),'x-duration':String(Math.round(dur*10)/10)},body:f}).then(function(r){return r.json().catch(function(){return{error:'?'}}).then(function(d){if(!r.ok)throw new Error(d.error||'?');return d})})
-       .then(function(){return A.api('app/plan')}).then(function(d){P=d.plan;draw(t('pl_vok'));A.refresh()}).catch(function(x){draw(x.message)});
+       .then(function(){return A.api('app/plan?lang='+A.lang())}).then(function(d){P=d.plan;if(P)P._l=A.lang();draw(t('pl_vok'));A.refresh()}).catch(function(x){draw(x.message)});
     };
     vv.onerror=function(){draw(t('pl_vbad'))};vv.src=url;
   };

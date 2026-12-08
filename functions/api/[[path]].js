@@ -451,6 +451,7 @@ async function createOrder(request, env, opts) {
   await env.DB.prepare('UPDATE orders SET ref = ? WHERE id = ?').bind(ref, id).run();
   const niveau = masterLift(produit) && levelOk(masterLift(produit), b.niveau) ? b.niveau : null;
   if (niveau) await env.DB.prepare('UPDATE orders SET niveau = ? WHERE id = ?').bind(niveau, id).run();
+  if (['fr', 'en', 'es'].includes(b.lang)) await env.DB.prepare('UPDATE orders SET lang = ? WHERE id = ?').bind(b.lang, id).run();
   if (opts && opts.appUser) await env.DB.prepare('UPDATE orders SET app_user_id = ? WHERE id = ?').bind(opts.appUser, id).run();
   const notes = /^Détente /.test(produit) ? clean(b.notes, 300) : '';
   if (notes) await env.DB.prepare('UPDATE orders SET notes = ? WHERE id = ?').bind(notes, id).run();
@@ -637,18 +638,26 @@ function masterLift(produit) {
   for (const [rx, slug] of PROG_RX) if (rx.test(produit)) return slug;
   return null;
 }
+const LOC = {
+  fr: { prog: 'Programme', lv: LEVEL_NAMES },
+  en: { prog: 'Program', lv: { debutant: 'Beginner', intermediaire: 'Intermediate', avance: 'Advanced' }, names: { 'detente-salle': 'Jump training gym', 'detente-maison': 'Jump training home or outdoors', 'performance-salle': 'Athletic performance gym', 'performance-maison': 'Athletic performance home or outdoors', full: '3x Full Body', double: 'The Double Double', jambe: 'Iron Leg' } },
+  es: { prog: 'Programa', lv: { debutant: 'Principiante', intermediaire: 'Intermedio', avance: 'Avanzado' }, names: { 'detente-salle': 'Salto gimnasio', 'detente-maison': 'Salto casa o exterior', 'performance-salle': 'Rendimiento atlético gimnasio', 'performance-maison': 'Rendimiento atlético casa o exterior', full: '3 veces Full Body', double: 'El Doble Doble', jambe: 'Pierna de Hierro' } }
+};
 const isSuivi = (produit) => / \+ suivi$/.test(produit);
 const levelOk = (slug, niv) => ['debutant', 'intermediaire', 'avance'].includes(niv) && !(slug === 'gymbro' && niv === 'debutant');
 async function autoAttach(env, orderId) {
   try {
     if (!env.FILES || !env.ASSETS) return false;
-    const o = await env.DB.prepare('SELECT produit, niveau FROM orders WHERE id = ?').bind(orderId).first();
+    const o = await env.DB.prepare('SELECT o.produit, o.niveau, o.lang, u.lang AS ulang FROM orders o LEFT JOIN app_users u ON u.id = o.app_user_id WHERE o.id = ?').bind(orderId).first();
     const lift = o && masterLift(o.produit);
     if (!lift || !LEVEL_NAMES[o.niveau] || !levelOk(lift, o.niveau)) return false;
-    const name = 'Programme ' + MASTER_NAMES[lift] + ' - ' + LEVEL_NAMES[o.niveau] + '.pdf';
+    const lg = ['en', 'es'].includes(o.lang) ? o.lang : (!o.lang && ['en', 'es'].includes(o.ulang) ? o.ulang : 'fr');
+    const L = LOC[lg];
+    const name = L.prog + ' ' + (lg === 'fr' ? MASTER_NAMES[lift] : (L.names[lift] || MASTER_NAMES[lift])) + ' - ' + L.lv[o.niveau] + '.pdf';
     const dup = await env.DB.prepare('SELECT id FROM order_files WHERE order_id = ? AND name = ?').bind(orderId, name).first();
     if (dup) return true;
-    const res = await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + lift + '-' + o.niveau + '.pdf'));
+    let res = lg === 'fr' ? null : await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + lift + '-' + o.niveau + '-' + lg + '.pdf'));
+    if (!res || !res.ok) res = await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + lift + '-' + o.niveau + '.pdf'));
     if (!res.ok) return false;
     const buf = await res.arrayBuffer();
     if (new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) !== '%PDF-') return false;
@@ -768,7 +777,7 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 /* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
-const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT", "ALTER TABLE orders ADD COLUMN app_user_id INTEGER", "ALTER TABLE promo_codes ADD COLUMN referrer_user INTEGER"];
+const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT", "ALTER TABLE orders ADD COLUMN app_user_id INTEGER", "ALTER TABLE promo_codes ADD COLUMN referrer_user INTEGER", "ALTER TABLE orders ADD COLUMN lang TEXT"];
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS promo_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS promo_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, percent REAL NOT NULL, starts_at TEXT, expires_at TEXT, max_uses INTEGER, active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -938,7 +947,7 @@ async function appOrder(request, env) {
   }
   const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE app_user_id = ? AND created_at > datetime('now','-1 hour')").bind(u.id).first();
   if ((r?.n || 0) >= 8) throw new HttpError(429, 'Trop de commandes en peu de temps.');
-  const res = await createOrder(request, env, { body: { produit, niveau: b.niveau, promo: b.promo, methode: b.methode, notes: b.notes }, contact: c, appUser: u.id });
+  const res = await createOrder(request, env, { body: { produit, niveau: b.niveau, promo: b.promo, methode: b.methode, notes: b.notes, lang: b.lang }, contact: c, appUser: u.id });
   const d = await res.json();
   const prix = Number(d.prix_eur) || 0;
   const wa = 'https://wa.me/33767927163?text=' + encodeURIComponent('Bonjour Victor, je souhaite payer par virement bancaire.\n\nPrénom : ' + c.prenom + '\nNom : ' + c.nom + '\nProgramme : ' + produit + '\nPrix : ' + prix + ' €\nRéférence : ' + d.ref + '\n\nPeux-tu m\'envoyer ton IBAN ?');
@@ -1885,8 +1894,9 @@ async function planInfo(env, u) {
   if (!slug || !LEVEL_NAMES[c.niveau] || !levelOk(slug, c.niveau)) return null;
   return { orderId: c.order_id, slug, niveau: c.niveau, ref: c.ref, prenom: c.client_prenom, produit: c.produit };
 }
-async function planJson(env, slug, niveau) {
-  const res = await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + slug + '-' + niveau + '.json'));
+async function planJson(env, slug, niveau, lang) {
+  let res = ['en', 'es'].includes(lang) ? await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + slug + '-' + niveau + '-' + lang + '.json')) : null;
+  if (!res || !res.ok) res = await env.ASSETS.fetch(new Request('https://sportifhybride.com/_m/' + slug + '-' + niveau + '.json'));
   if (!res.ok) throw new HttpError(404, 'Programme introuvable.');
   return await res.json();
 }
@@ -1914,7 +1924,8 @@ async function appPlan(request, env) {
   if (!u) return json({ plan: null });
   const pi = await planInfo(env, u);
   if (!pi) return json({ plan: null });
-  const plan = await planJson(env, pi.slug, pi.niveau);
+  const ql = new URL(request.url).searchParams.get('lang');
+  const plan = await planJson(env, pi.slug, pi.niveau, ['fr', 'en', 'es'].includes(ql) ? ql : u.lang);
   const row = await planRow(env, pi.orderId);
   const st = planState(row);
   const { results: tests } = await env.DB.prepare('SELECT week, jump, cm, trials FROM app_plan_tests WHERE order_id = ?').bind(pi.orderId).all();

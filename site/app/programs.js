@@ -81,7 +81,7 @@ function openBuy(id){
     var pay=e.target.closest('[data-pay]');
     if(pay){
       if(!st.lvl)return say(t('by_lvl_e'),true);
-      var body={prog:id,suivi:st.suivi,niveau:st.lvl,promo:st.promo?st.promo.code:'',methode:pay.dataset.pay==='code'?'':pay.dataset.pay,notes:val('byn')};
+      var body={lang:A.lang(),prog:id,suivi:st.suivi,niveau:st.lvl,promo:st.promo?st.promo.code:'',methode:pay.dataset.pay==='code'?'':pay.dataset.pay,notes:val('byn')};
       if(!buyInfo.known){body.client={prenom:val('byp'),nom:val('byq'),email:val('bym')};if(!body.client.prenom||!body.client.nom||!/^\S+@\S+\.\S+$/.test(body.client.email))return say(t('by_c_e'),true)}
       st.code=val('byc');st.busy=true;say('…');
       A.api('app/order',body).then(function(d){

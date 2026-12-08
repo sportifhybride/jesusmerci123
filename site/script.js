@@ -638,7 +638,7 @@ document.addEventListener('DOMContentLoaded', function(){
        ses informations partent aussi par WhatsApp. */
     return etape
       .then(function(){
-        var appel = HC.api('/api/orders', {produit:PROG.nom, promo:(PROG.promo ? PROG.promo.code : ''), methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', notes:(DET_RX.test(PROG.nom) ? ('Détente actuelle : ' + document.getElementById('payJump').value + ' cm · Objectif : ' + document.getElementById('payGoal').value.trim()) : ''), client:{prenom:p, nom:n, tel:t, email:m}});
+        var appel = HC.api('/api/orders', {lang:(document.documentElement.lang||'fr').slice(0,2), produit:PROG.nom, promo:(PROG.promo ? PROG.promo.code : ''), methode:PROG.methode, niveau:(document.getElementById('payNiveau') && FORCE_RX.test(PROG.nom)) ? document.getElementById('payNiveau').value : '', notes:(DET_RX.test(PROG.nom) ? ('Détente actuelle : ' + document.getElementById('payJump').value + ' cm · Objectif : ' + document.getElementById('payGoal').value.trim()) : ''), client:{prenom:p, nom:n, tel:t, email:m}});
         var limite = new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('delai')); }, 6000); });
         return Promise.race([appel, limite]);
       })
