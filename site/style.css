@@ -841,3 +841,29 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .storegrid{grid-template-columns:repeat(2,1fr);gap:22px}.sorec{white-space:nowrap;right:20px;left:auto;top:-12px}
 .pack{padding:26px 26px 24px}.pack h3{font-size:26px}.pack .soprice{font-size:26px}.chk{font-size:15px}
 @media(max-width:700px){.storegrid{grid-template-columns:1fr}}
+
+.devis{max-width:1120px}.qlayout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start;margin-top:18px}
+.qf{display:flex;flex-direction:column;gap:18px}.qs{border:1px solid var(--line);border-radius:18px;background:var(--panel);padding:20px;margin:0;min-width:0}
+.qs legend{padding:0 8px;font-size:18px;font-weight:800;display:flex;align-items:center;gap:10px}.qn{width:28px;height:28px;border-radius:50%;background:var(--green,#42ff8b);color:#04110a;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:900}
+.qopts{display:grid;gap:10px;margin-top:8px}.q3{grid-template-columns:repeat(3,1fr)}.q4{grid-template-columns:repeat(2,1fr)}.q5{grid-template-columns:repeat(2,1fr)}
+.qc{position:relative;display:block;cursor:pointer}.qc input{position:absolute;opacity:0;inset:0;cursor:pointer}
+.qct{display:flex;flex-direction:column;gap:4px;height:100%;border:1px solid var(--line);border-radius:14px;padding:14px 16px;background:#0f1514;transition:border-color .15s,background .15s}
+.qct b{font-size:16px}.qct small{color:var(--muted);font-size:13px;line-height:1.4}.qp{color:var(--green,#42ff8b);font-weight:800;font-size:14px;margin-top:2px}
+.qc input:checked+.qct{border-color:var(--green,#42ff8b);background:rgba(66,255,139,.08);box-shadow:0 0 0 1px var(--green,#42ff8b) inset}
+.qc input:focus-visible+.qct,.qk input:focus-visible+span{outline:2px solid #fff;outline-offset:2px}.qbadge{font-style:normal;font-weight:900;font-size:12px;background:var(--green,#42ff8b);color:#04110a;border-radius:999px;padding:2px 8px;align-self:flex-start}
+.qhint{margin:6px 0 4px;font-size:14px}.qks{margin-top:10px}.qgt{font-weight:800;font-size:14px;color:var(--muted);margin:10px 0 6px}
+.qks:not([hidden]){display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.qks .qgt{grid-column:1/-1}
+.qk{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:11px 14px;cursor:pointer;background:#0f1514;font-size:14px;line-height:1.35}.qk input{accent-color:#42ff8b;width:18px;height:18px;flex:none}.qk:has(input:checked){border-color:var(--green,#42ff8b);background:rgba(66,255,139,.08)}
+.qrow{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:8px 0 12px}.qrow:has(+ .qf1)+.qf1{margin-top:0}
+.qs:last-child .qrow{grid-template-columns:repeat(2,1fr);margin-bottom:0}
+.qf1{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--muted)}.qf1 input,.qf1 select,.qf1 textarea{background:#0f1514;border:1px solid var(--line);border-radius:12px;color:#fff;padding:12px 14px;font:inherit;width:100%;box-sizing:border-box}
+.qf1 input:focus,.qf1 select:focus,.qf1 textarea:focus{outline:2px solid var(--green,#42ff8b);outline-offset:1px}
+.qsum{position:sticky;top:92px;border:1px solid var(--green,#42ff8b);border-radius:18px;padding:20px;background:rgba(66,255,139,.05)}.qsum h2{margin:0 0 12px;font-size:20px}
+.qsum dl{margin:0;display:flex;flex-direction:column;gap:10px}.qsum dl>div{display:flex;justify-content:space-between;gap:12px;font-size:14px}.qsum dt{color:var(--muted)}.qsum dd{margin:0;font-weight:700;text-align:right}
+.qsum .qtot{border-top:1px solid var(--line);padding-top:10px;font-size:17px}.qsum .qtot dd{color:var(--green,#42ff8b);font-size:19px;font-weight:900}
+.qempty{color:var(--muted);font-size:14px;line-height:1.5}.qpos{font-size:13px;color:#d0d8d5;margin:12px 0 0}.qnote{font-size:12px;color:var(--muted);line-height:1.5;margin:10px 0 14px}
+.qsum .btn{display:block;text-align:center}.qmail{display:block;text-align:center;margin-top:10px;font-size:14px;color:var(--muted)}.qerr{color:#ff9a9a;font-size:13px;margin:10px 0 0}
+[hidden]{display:none!important}
+@media(max-width:900px){.qlayout{grid-template-columns:1fr}.qsum{position:static}}
+@media(max-width:620px){.q3,.q4,.q5,.qrow,.qs:last-child .qrow,.qks:not([hidden]){grid-template-columns:1fr}}
+.duogrid{grid-template-columns:repeat(2,1fr)}
