@@ -787,6 +787,7 @@ const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS app_records (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, kind TEXT NOT NULL, label TEXT NOT NULL, v1 REAL NOT NULL, v2 REAL NOT NULL, day TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE INDEX IF NOT EXISTS idx_app_records_user ON app_records(user_id)",
   "CREATE TABLE IF NOT EXISTS app_users (id INTEGER PRIMARY KEY AUTOINCREMENT, prenom TEXT, age INTEGER, sexe TEXT, poids REAL, taille REAL, objectif TEXT, niveau TEXT, lang TEXT, parent_ok INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS leads (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL UNIQUE, prenom TEXT, source TEXT, consent INTEGER NOT NULL DEFAULT 0, lang TEXT, app_code TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS app_codes (code TEXT PRIMARY KEY, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')), used_at TEXT, revoked INTEGER NOT NULL DEFAULT 0, user_id INTEGER)",
   "CREATE TABLE IF NOT EXISTS app_opens (user_id INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (user_id, day))",
   "CREATE TABLE IF NOT EXISTS app_sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at TEXT NOT NULL)",
@@ -1809,6 +1810,58 @@ async function adminAppCodeRevoke(request, env) {
 
 /* ---------- programmes dans l'application (suivi) ---------- */
 const PLAN_WEEKS = 9, PLAN_DAYS = 63;
+/* ---------- essai gratuit de l'application : 3 jours contre prenom + e-mail ---------- */
+const TRIAL_DAYS = 3;
+const TRIAL_MAIL = {
+  fr: (p, link, code) => ['Ton essai gratuit de 3 jours : application Hybride Coaching', 'Salut ' + p + ',\n\nMerci ! Ton accès gratuit de 3 jours à l’application Hybride Coaching est prêt.\n\nOuvre-la ici : ' + link + '\nTon code : ' + code + '\n\nTu peux suivre tes séances, ta nutrition (photo de ton repas, calories, macros), ton poids et tes outils. Sur iPhone, ouvre le lien dans Safari puis « Sur l’écran d’accueil » ; sur Android, « Installer l’application ».\n\nL’essai ne comprend pas les programmes d’entraînement. Si tu veux continuer après les 3 jours, je te préviens avant la fin.\n\nVictor\nHybride Coaching'],
+  en: (p, link, code) => ['Your free 3-day trial: Hybride Coaching app', 'Hi ' + p + ',\n\nThanks! Your free 3-day access to the Hybride Coaching app is ready.\n\nOpen it here: ' + link + '\nYour code: ' + code + '\n\nYou can track your workouts, your nutrition (meal photo, calories, macros), your weight and your tools. On iPhone, open the link in Safari then “Add to Home Screen”; on Android, “Install app”.\n\nThe trial does not include the training programs. If you want to keep going after the 3 days, I will let you know before it ends.\n\nVictor\nHybride Coaching'],
+  es: (p, link, code) => ['Tu prueba gratuita de 3 días: app Hybride Coaching', 'Hola ' + p + ',\n\n¡Gracias! Tu acceso gratuito de 3 días a la app Hybride Coaching está listo.\n\nÁbrela aquí: ' + link + '\nTu código: ' + code + '\n\nPuedes seguir tus sesiones, tu nutrición (foto de tu comida, calorías, macros), tu peso y tus herramientas. En iPhone, abre el enlace en Safari y «Añadir a pantalla de inicio»; en Android, «Instalar aplicación».\n\nLa prueba no incluye los programas de entrenamiento. Si quieres seguir después de los 3 días, te aviso antes de que termine.\n\nVictor\nHybride Coaching'],
+};
+async function appTrial(request, env) {
+  const b = await readBody(request);
+  if (clean(b.website, 50)) return json({ ok: true });
+  const ip = request.headers.get('cf-connecting-ip') || 'ip';
+  if (await tooManyFails(env, 'trial:' + ip, 6)) throw new HttpError(429, 'Trop d’essais. Réessaie dans 15 minutes.');
+  await addFail(env, 'trial:' + ip);
+  const prenom = clean(b.prenom, 40), mail = clean(b.email, 150).toLowerCase();
+  if (prenom.length < 2) throw new HttpError(400, 'Indique ton prénom.');
+  if (!validEmail(mail)) throw new HttpError(400, 'Adresse e-mail invalide.');
+  if (!b.consent) throw new HttpError(400, 'Coche la case pour recevoir ton essai.');
+  const lang = ['fr', 'en', 'es'].includes(b.lang) ? b.lang : 'fr';
+  const dup = await env.DB.prepare('SELECT id FROM leads WHERE email = ?').bind(mail).first();
+  const dup2 = await env.DB.prepare('SELECT code FROM app_codes WHERE lower(email) = ? LIMIT 1').bind(mail).first();
+  if (dup || dup2) throw new HttpError(409, 'Cet e-mail a déjà reçu un accès à l’application.');
+  let code = null;
+  for (let i = 0; i < 6 && !code; i++) {
+    const c = genAppCode();
+    try { await env.DB.prepare(`INSERT INTO app_codes (code, note, expires_at, email, warn7) VALUES (?, ?, datetime('now', '+${TRIAL_DAYS} days'), ?, 1)`).bind(c, ('Essai 3 jours · ' + prenom).slice(0, 100), mail).run(); code = c; }
+    catch (e) { /* collision improbable */ }
+  }
+  if (!code) throw new Error('code non genere');
+  await env.DB.prepare('INSERT INTO leads (email, prenom, source, consent, lang, app_code) VALUES (?, ?, ?, 1, ?, ?)').bind(mail, prenom, clean(b.source, 40) || 'site', lang, code).run();
+  const link = SITE + '/app/?code=' + code;
+  const m = TRIAL_MAIL[lang](prenom, link, code);
+  const r = await sendMail(env, mail, m[0], m[1]);
+  return json({ ok: true, code, link, mailed: !!r.sent });
+}
+async function adminLeads(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const { results } = await env.DB.prepare(
+    `SELECT l.id, l.email, l.prenom, l.source, l.lang, l.created_at, l.app_code, c.used_at, c.expires_at,
+      (SELECT COUNT(*) FROM orders o WHERE lower(o.client_email) = l.email AND o.status = 'payee') AS n_paid
+     FROM leads l LEFT JOIN app_codes c ON c.code = l.app_code ORDER BY l.id DESC LIMIT 1000`).all();
+  return json({ leads: results });
+}
+async function adminLeadDel(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  const id = parseInt(b.id, 10) || 0;
+  const l = await env.DB.prepare('SELECT app_code FROM leads WHERE id = ?').bind(id).first();
+  if (l && l.app_code) await env.DB.prepare('UPDATE app_codes SET revoked = 1 WHERE code = ? AND user_id IS NULL').bind(l.app_code).run();
+  await env.DB.prepare('DELETE FROM leads WHERE id = ?').bind(id).run();
+  return json({ ok: true });
+}
 async function ensurePlanCode(env, orderId, o) {
   if (!o || !isSuivi(o.produit) || !masterLift(o.produit)) return null;
   const ex = await env.DB.prepare('SELECT code FROM app_codes WHERE order_id = ? AND revoked = 0 LIMIT 1').bind(orderId).first();
@@ -2082,6 +2135,8 @@ export async function onRequest(context) {
       if (path === '/app/program-del') return await appProgramDel(request, env);
       if (path === '/app/share') return await appShare(request, env);
       if (path === '/admin/app-users') return await adminAppUsers(request, env);
+      if (path === '/admin/leads') return await adminLeads(request, env);
+      if (path === '/admin/lead-del') return await adminLeadDel(request, env);
       if (path === '/admin/app-user') return await adminAppUser(request, env);
       if (path === '/app/meal-scan') return await appMealScan(request, env);
       if (path === '/app/reminders') return await appRemindersSet(request, env);
@@ -2117,6 +2172,7 @@ export async function onRequest(context) {
       if (path === '/logout') return await logout(request, env);
       if (path === '/orders') return await createOrder(request, env);
       if (path === '/promo/check') return await promoCheck(request, env);
+      if (path === '/trial') return await appTrial(request, env);
       if (path === '/admin/promos') return await adminPromos(request, env);
       if (path === '/admin/promo-new') return await adminPromoNew(request, env);
       if (path === '/admin/promo-set') return await adminPromoSet(request, env);

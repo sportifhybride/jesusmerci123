@@ -1186,3 +1186,60 @@ addEventListener('beforeprint',function(){els.forEach(function(e){e.classList.ad
       .catch(function(){ go.disabled=false; say(t('Impossible de joindre le serveur. Réessaie dans un instant.'),'err'); });
   });
 }catch(e){} })();
+
+
+/* HC_TRIAL : 3 jours d'application offerts contre prenom + e-mail */
+(function(){
+  var HC_TRIAL = 1;
+  function T(s){ return window.hcT ? window.hcT(s) : s; }
+  var lang = (document.documentElement.lang || 'fr').slice(0,2);
+  var ov = null, last = null;
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function close(){ if(!ov) return; ov.remove(); ov = null; document.documentElement.classList.remove('trial-open'); if(last && last.focus) last.focus(); }
+  function open(src){
+    if(ov) return;
+    last = document.activeElement;
+    ov = document.createElement('div'); ov.className = 'trialov';
+    ov.innerHTML = '<div class="trialbox" role="dialog" aria-modal="true" aria-labelledby="trialT">'
+      + '<button type="button" class="trialx" aria-label="' + esc(T('Fermer')) + '">×</button>'
+      + '<div class="eyebrow">' + esc(T('ESSAI GRATUIT · 3 JOURS')) + '</div>'
+      + '<h2 id="trialT">' + esc(T("Essaie l'application gratuitement")) + '</h2>'
+      + '<p class="muted">' + esc(T("Séances, nutrition avec photo de ton repas, suivi du poids et outils : 3 jours offerts, sans carte bancaire. Les programmes d'entraînement ne sont pas inclus.")) + '</p>'
+      + '<form class="trialf" novalidate>'
+      + '<label><span>' + esc(T('Prénom')) + '</span><input name="prenom" autocomplete="given-name" maxlength="40" required></label>'
+      + '<label><span>' + esc(T('E-mail')) + '</span><input name="email" type="email" autocomplete="email" maxlength="150" required></label>'
+      + '<input class="trialhp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">'
+      + '<label class="trialc"><input type="checkbox" name="consent"><span>' + esc(T("J'accepte que Victor m'envoie mon accès et ses conseils par e-mail. Je peux me désinscrire à tout moment.")) + '</span></label>'
+      + '<p class="trialerr" role="alert" hidden></p>'
+      + '<button class="btn" type="submit">' + esc(T('RECEVOIR MES 3 JOURS OFFERTS')) + '</button>'
+      + '</form></div>';
+    document.body.appendChild(ov); document.documentElement.classList.add('trial-open');
+    var f = ov.querySelector('form'), err = ov.querySelector('.trialerr');
+    ov.addEventListener('click', function(e){ if(e.target === ov || e.target.classList.contains('trialx')) close(); });
+    ov.addEventListener('keydown', function(e){ if(e.key === 'Escape') close(); });
+    setTimeout(function(){ f.prenom.focus(); }, 30);
+    f.addEventListener('submit', function(e){
+      e.preventDefault(); err.hidden = true;
+      var p = f.prenom.value.trim(), m = f.email.value.trim();
+      if(p.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(m) || !f.consent.checked){ err.textContent = T("Vérifie ton prénom, ton e-mail et la case à cocher."); err.hidden = false; return; }
+      var btn = f.querySelector('button[type=submit]'); btn.disabled = true;
+      fetch('/api/trial', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({prenom:p, email:m, consent:true, website:f.website.value, lang:lang, source:src || 'site'})})
+        .then(function(r){ return r.json().then(function(d){ return {s:r.status, d:d}; }, function(){ return {s:r.status, d:{}}; }); })
+        .then(function(x){
+          btn.disabled = false;
+          if(x.s === 200 && x.d.link){
+            var box = ov.querySelector('.trialbox');
+            box.innerHTML = '<button type="button" class="trialx" aria-label="' + esc(T('Fermer')) + '">×</button><div class="eyebrow">' + esc(T('C\'EST PRÊT')) + '</div><h2>' + esc(T('Ton essai est actif pendant 3 jours')) + '</h2><p class="muted">' + esc(T("Je t'ai aussi envoyé ton accès par e-mail. Pense à regarder dans tes spams.")) + '</p><p class="trialcode"><span>' + esc(T('Ton code')) + '</span><b>' + esc(x.d.code) + '</b></p><a class="btn" href="' + esc(x.d.link) + '">' + esc(T("OUVRIR L'APPLICATION")) + '</a>';
+            box.querySelector('.trialx').onclick = close; return;
+          }
+          if(x.s === 200){ close(); return; }
+          err.textContent = x.s === 409 ? T("Cet e-mail a déjà reçu un essai gratuit. Écris-moi sur WhatsApp si tu as un souci.") : x.s === 429 ? T("Trop d'essais. Réessaie dans 15 minutes.") : T("Vérifie ton prénom, ton e-mail et la case à cocher.");
+          err.hidden = false;
+        }, function(){ btn.disabled = false; err.textContent = T("Connexion impossible. Réessaie dans un instant."); err.hidden = false; });
+    });
+  }
+  document.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-trial]');
+    if(b){ e.preventDefault(); open(b.getAttribute('data-trial')); }
+  });
+})();

@@ -147,6 +147,7 @@
     [].forEach.call(document.querySelectorAll('[data-pane]'),function(s){s.hidden=s.dataset.pane!==n});
     if(n==='reviews')loadReviews().catch(function(e){alert(e.message)});
     if(n==='suivi')loadSuivi().catch(function(e){alert(e.message)});
+    if(n==='leads')loadLeads().catch(function(e){alert(e.message)});
     if(n==='plans')loadPlans().catch(function(e){alert(e.message)});
     if(n==='appcodes')loadAppCodes().catch(function(e){alert(e.message)});
     if(n==='dash')drawDash();
@@ -328,6 +329,27 @@ var i=e.target.closest('input[data-d]');if(!i)return;var id=i.dataset.id,o=ORD.f
   $('ccsv').onclick=function(){var L=[['Nom','E-mail','Téléphone','Commandes payées','Total payé','Dernière commande']];drawClients().forEach(function(c){L.push([c.nom,c.email,c.tel,c.np,c.spent,c.last])});
     var t=L.map(function(r){return r.map(function(v){return '"'+String(v==null?'':v).replace(/"/g,'""')+'"'}).join(';')}).join('\n');
     var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+t],{type:'text/csv'}));a.download='clients.csv';document.body.appendChild(a);a.click();a.remove()};
+
+
+  /* --- contacts : essais gratuits de l'application --- */
+  var LD=[];
+  function loadLeads(){return call('/api/admin/leads').then(function(d){LD=d.leads||[];$('leadN').textContent=LD.length?'('+LD.length+')':'';drawLeads()})}
+  function drawLeads(){
+    var q=norm(($('lq').value||'').trim());
+    var l=LD.filter(function(x){return !q||norm((x.prenom||'')+' '+x.email).indexOf(q)>=0});
+    var now=new Date().toISOString().replace('T',' ').slice(0,19);
+    $('lcount').textContent=l.length+' contact(s) · '+LD.filter(function(x){return x.n_paid>0}).length+' devenu(s) client(s)';
+    $('lList').innerHTML='<table class="orders-table" style="width:100%"><thead><tr><th>Prénom</th><th>E-mail</th><th>Demandé le</th><th>Essai</th><th>Achat</th><th></th></tr></thead><tbody>'+(l.map(function(x){
+      var st=!x.used_at?'Pas encore ouvert':(x.expires_at&&x.expires_at>now?'En cours, fini le '+String(x.expires_at).slice(0,10):'Terminé');
+      return '<tr><td><b>'+esc(x.prenom||'-')+'</b></td><td>'+esc(x.email)+'</td><td>'+esc(String(x.created_at).slice(0,10))+'</td><td>'+esc(st)+'</td><td>'+(x.n_paid>0?'<span class="badge on">client</span>':'<span class="muted">non</span>')+'</td><td><button type="button" class="btn alt" data-ldel="'+x.id+'">Supprimer</button></td></tr>'}).join('')||'<tr><td colspan="6" class="muted">Aucun contact pour le moment.</td></tr>')+'</tbody></table>';
+    return l;
+  }
+  $('lq').addEventListener('input',drawLeads);
+  $('lList').addEventListener('click',function(e){var b=e.target.closest('[data-ldel]');if(!b)return;if(!confirm('Supprimer ce contact et son accès d\'essai ? Cette action est définitive.'))return;call('/api/admin/lead-del',{id:b.dataset.ldel}).then(loadLeads).catch(function(er){alert(er.message)})});
+  $('lmail').onclick=function(){var l=drawLeads().map(function(x){return x.email});if(navigator.clipboard)navigator.clipboard.writeText(l.join(', ')).then(function(){toast(l.length+' e-mail(s) copié(s)')})};
+  $('lcsv').onclick=function(){var L=[['Prénom','E-mail','Demandé le','Langue','Code app','Devenu client']];drawLeads().forEach(function(x){L.push([x.prenom,x.email,x.created_at,x.lang,x.app_code,x.n_paid>0?'oui':'non'])});
+    var t=L.map(function(r){return r.map(function(v){return '"'+String(v==null?'':v).replace(/"/g,'""')+'"'}).join(';')}).join('\n');
+    var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+t],{type:'text/csv'}));a.download='contacts.csv';document.body.appendChild(a);a.click();a.remove()};
 
   /* --- codes promo --- */
   function utc(s){return new Date(String(s).replace(' ','T')+'Z')}
