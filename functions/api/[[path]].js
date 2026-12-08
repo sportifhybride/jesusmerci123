@@ -350,7 +350,7 @@ async function promoLookup(env, rawCode, produit) {
   if (base == null) throw new HttpError(400, 'Programme inconnu.');
   const percent = Math.min(100, Math.max(0, Number(p.percent) || 0));
   const discount = round2(base * percent / 100);
-  return { code, percent, base, discount, final: round2(base - discount), expires_at: p.expires_at || null };
+  return { code, percent, base, discount, final: round2(base - discount), expires_at: p.expires_at || null, referrer: p.referrer_user || null };
 }
 async function promoCheck(request, env) {
   const b = await readBody(request);
@@ -419,8 +419,8 @@ async function adminPromoSet(request, env) {
   return json({ ok: true });
 }
 
-async function createOrder(request, env) {
-  const b = await readBody(request);
+async function createOrder(request, env, opts) {
+  const b = opts ? opts.body : await readBody(request);
   const produit = clean(b.produit, 120);
   if (!Object.prototype.hasOwnProperty.call(CATALOG, produit)) throw new HttpError(400, 'Programme inconnu.');
   let prix = CATALOG[produit];
@@ -428,9 +428,11 @@ async function createOrder(request, env) {
   let promo = null;
   if (b.promo) { promo = await promoLookup(env, b.promo, produit); prix = promo.final; }
   const methode = ['paypal', 'revolut', 'virement'].includes(b.methode) ? b.methode : null;
-  const u = await currentUser(request, env);
+  const u = opts ? null : await currentUser(request, env);
   let c;
-  if (u) {
+  if (opts) {
+    c = opts.contact;
+  } else if (u) {
     c = { prenom: u.prenom, nom: u.nom, tel: u.tel || '', email: u.email };
   } else {
     const g = b.client || {};
@@ -439,6 +441,7 @@ async function createOrder(request, env) {
     const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE client_email = ? AND created_at > datetime('now','-1 hour')").bind(c.email).first();
     if ((r?.n || 0) >= 10) throw new HttpError(429, 'Trop de commandes en peu de temps.');
   }
+  if (promo && promo.referrer) await referralGuard(env, promo.referrer, c.email, opts && opts.appUser);
   const tmp = 'T' + hex(crypto.getRandomValues(new Uint8Array(6)));
   const ins = await env.DB.prepare(
     'INSERT INTO orders (ref, user_id, produit, prix_eur, methode, client_prenom, client_nom, client_tel, client_email, promo_code, discount_eur, prix_base) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -448,6 +451,7 @@ async function createOrder(request, env) {
   await env.DB.prepare('UPDATE orders SET ref = ? WHERE id = ?').bind(ref, id).run();
   const niveau = masterLift(produit) && levelOk(masterLift(produit), b.niveau) ? b.niveau : null;
   if (niveau) await env.DB.prepare('UPDATE orders SET niveau = ? WHERE id = ?').bind(niveau, id).run();
+  if (opts && opts.appUser) await env.DB.prepare('UPDATE orders SET app_user_id = ? WHERE id = ?').bind(opts.appUser, id).run();
   const notes = /^Détente /.test(produit) ? clean(b.notes, 300) : '';
   if (notes) await env.DB.prepare('UPDATE orders SET notes = ? WHERE id = ?').bind(notes, id).run();
   let free = false;
@@ -764,7 +768,7 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 /* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
-const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT"];
+const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT", "ALTER TABLE orders ADD COLUMN app_user_id INTEGER", "ALTER TABLE promo_codes ADD COLUMN referrer_user INTEGER"];
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS promo_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS promo_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, percent REAL NOT NULL, starts_at TEXT, expires_at TEXT, max_uses INTEGER, active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -869,6 +873,76 @@ async function appLogin(request, env) {
   await env.DB.prepare(`INSERT INTO app_sessions (token_hash, user_id, expires_at) VALUES (?, ?, datetime('now', '+90 days'))`).bind(await sha256hex(raw), userId).run();
   const u = await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille, objectif, niveau, lang, parent_ok, share, prefs FROM app_users WHERE id = ?').bind(userId).first();
   return json({ ok: true, user: publicApp(u) }, 200, { 'set-cookie': appCookie(raw, 90 * 86400) });
+}
+
+/* ---------- parrainage et achat dans l'appli ---------- */
+const REF_PERCENT = 15;
+const APP_PROD = { sbd: 'Sbd Powerlifting', squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift', detente_salle: 'Détente en salle de musculation', detente_ext: 'Détente à la maison ou en extérieur',
+  perf_salle: 'Performance en salle de musculation', perf_ext: 'Performance à la maison ou en extérieur', full: '3 Fois Full', double: 'Le Double Double', gymbro: 'Gym Bro', jambe: 'Jambe De Fer', popeye: 'Popeye', homebody: 'Home Body' };
+async function appContact(env, u) {
+  const r = await env.DB.prepare('SELECT o.client_prenom, o.client_nom, o.client_tel, o.client_email FROM app_codes c JOIN orders o ON o.id = c.order_id WHERE c.user_id = ? ORDER BY c.rowid DESC LIMIT 1').bind(u.id).first();
+  if (r && validEmail(r.client_email)) return { prenom: r.client_prenom || u.prenom || '', nom: r.client_nom || '', tel: r.client_tel || '', email: String(r.client_email).toLowerCase() };
+  const e = await env.DB.prepare('SELECT email FROM app_codes WHERE user_id = ? AND email IS NOT NULL ORDER BY rowid DESC LIMIT 1').bind(u.id).first();
+  if (e && validEmail(e.email)) return { prenom: u.prenom || '', nom: '', tel: '', email: String(e.email).toLowerCase() };
+  return null;
+}
+async function userEmails(env, userId) {
+  const set = new Set();
+  const { results: a } = await env.DB.prepare('SELECT c.email AS e1, o.client_email AS e2 FROM app_codes c LEFT JOIN orders o ON o.id = c.order_id WHERE c.user_id = ?').bind(userId).all();
+  for (const r of a) { if (r.e1) set.add(String(r.e1).toLowerCase()); if (r.e2) set.add(String(r.e2).toLowerCase()); }
+  return set;
+}
+async function referralGuard(env, referrer, email, buyerUser) {
+  if (buyerUser && buyerUser === referrer) throw new HttpError(400, 'Tu ne peux pas utiliser ton propre code de parrainage.');
+  const mail = String(email || '').toLowerCase();
+  if ((await userEmails(env, referrer)).has(mail)) throw new HttpError(400, 'Tu ne peux pas utiliser ton propre code de parrainage.');
+  const ex = await env.DB.prepare("SELECT 1 FROM orders WHERE lower(client_email) = ? AND status = 'payee' AND COALESCE(prix_eur, 0) > 0 LIMIT 1").bind(mail).first();
+  if (ex) throw new HttpError(400, 'Le code de parrainage est réservé aux nouveaux clients.');
+}
+async function appReferral(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi.');
+  let p = await env.DB.prepare('SELECT code FROM promo_codes WHERE referrer_user = ?').bind(u.id).first();
+  if (!p) {
+    for (let i = 0; i < 6 && !p; i++) {
+      const a = crypto.getRandomValues(new Uint8Array(5));
+      const code = 'AMI' + Array.from(a, (x) => PROMO_ALPHA[x % PROMO_ALPHA.length]).join('');
+      try { await env.DB.prepare('INSERT INTO promo_codes (code, percent, note, referrer_user) VALUES (?, ?, ?, ?)').bind(code, REF_PERCENT, ('Parrainage ' + (u.prenom || 'client')).slice(0, 100), u.id).run(); p = { code }; } catch (e) { /* collision */ }
+    }
+    if (!p) throw new HttpError(500, 'Réessaie dans un instant.');
+  }
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE promo_code = ? AND status = 'payee'").bind(p.code).first();
+  return json({ ok: true, code: p.code, percent: REF_PERCENT, uses: n ? n.n : 0, link: SITE + '/?promo=' + p.code });
+}
+async function appBuyInfo(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi.');
+  const cat = {};
+  for (const [id, name] of Object.entries(APP_PROD)) cat[id] = { name, base: CATALOG[name], suivi: CATALOG[name + ' + suivi'] };
+  const c = await appContact(env, u);
+  return json({ ok: true, known: !!c, prenom: (c && c.prenom) || u.prenom || '', catalog: cat });
+}
+async function appOrder(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi.');
+  const b = await readBody(request);
+  const name = APP_PROD[b.prog];
+  if (!name) throw new HttpError(400, 'Programme inconnu.');
+  const produit = b.suivi ? name + ' + suivi' : name;
+  let c = await appContact(env, u);
+  if (!c) {
+    const g = b.client || {};
+    c = { prenom: clean(g.prenom, 60) || u.prenom || '', nom: clean(g.nom, 60), tel: clean(g.tel, 30), email: clean(g.email, 150).toLowerCase() };
+    if (!c.prenom || !c.nom || !validEmail(c.email)) throw new HttpError(400, 'Renseigne ton prénom, ton nom et un e-mail valide.');
+  }
+  const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE app_user_id = ? AND created_at > datetime('now','-1 hour')").bind(u.id).first();
+  if ((r?.n || 0) >= 8) throw new HttpError(429, 'Trop de commandes en peu de temps.');
+  const res = await createOrder(request, env, { body: { produit, niveau: b.niveau, promo: b.promo, methode: b.methode, notes: b.notes }, contact: c, appUser: u.id });
+  const d = await res.json();
+  const prix = Number(d.prix_eur) || 0;
+  const wa = 'https://wa.me/33767927163?text=' + encodeURIComponent('Bonjour Victor, je souhaite payer par virement bancaire.\n\nPrénom : ' + c.prenom + '\nNom : ' + c.nom + '\nProgramme : ' + produit + '\nPrix : ' + prix + ' €\nRéférence : ' + d.ref + '\n\nPeux-tu m\'envoyer ton IBAN ?');
+  return json({ ok: true, ref: d.ref, produit, prix_eur: prix, prix_base: d.prix_base, promo: d.promo, free: d.free,
+    pay: { paypal: 'https://www.paypal.me/victormoney77/' + prix + 'EUR', revolut: 'https://revolut.me/sportifhybride', virement: wa } });
 }
 async function appMe(request, env) {
   const u = await appUser(request, env);
@@ -1740,10 +1814,12 @@ async function ensurePlanCode(env, orderId, o) {
   const ex = await env.DB.prepare('SELECT code FROM app_codes WHERE order_id = ? AND revoked = 0 LIMIT 1').bind(orderId).first();
   if (ex) return ex.code;
   const mail = (o.client_email || '').toLowerCase();
+  const own = await env.DB.prepare('SELECT app_user_id FROM orders WHERE id = ?').bind(orderId).first().catch(() => null);
   for (let i = 0; i < 6; i++) {
     const c = genAppCode();
     try {
-      await env.DB.prepare('INSERT INTO app_codes (code, note, months, email, order_id) VALUES (?, ?, 3, ?, ?)').bind(c, ('Programme ' + o.ref + ' ' + (o.client_prenom || '')).slice(0, 100), mail && validEmail(mail) ? mail : null, orderId).run();
+      if (own && own.app_user_id) await env.DB.prepare("INSERT INTO app_codes (code, note, months, expires_at, email, order_id, user_id, used_at) VALUES (?, ?, NULL, datetime('now', '+3 months'), ?, ?, ?, datetime('now'))").bind(c, ('Programme ' + o.ref + ' ' + (o.client_prenom || '')).slice(0, 100), mail && validEmail(mail) ? mail : null, orderId, own.app_user_id).run();
+      else await env.DB.prepare('INSERT INTO app_codes (code, note, months, email, order_id) VALUES (?, ?, 3, ?, ?)').bind(c, ('Programme ' + o.ref + ' ' + (o.client_prenom || '')).slice(0, 100), mail && validEmail(mail) ? mail : null, orderId).run();
       return c;
     } catch (e) { /* collision improbable */ }
   }
@@ -1981,6 +2057,7 @@ export async function onRequest(context) {
     if (method === 'GET' && path === '/me') return await me(request, env);
     { const fm = method === 'GET' && path.match(/^\/file\/(\d+)$/); if (fm) return await downloadFile(request, env, parseInt(fm[1], 10)); }
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
+    if (method === 'GET' && path === '/app/buy-info') return await appBuyInfo(request, env);
     if (method === 'GET' && path === '/app/nutrition') return await appNutri(request, env);
     if (method === 'GET' && path === '/app/cycle') return await appCycleGet(request, env);
     if (method === 'GET' && path === '/app/programs') return await appPrograms(request, env);
@@ -2013,6 +2090,8 @@ export async function onRequest(context) {
       if (path === '/app/strava/sync') return await stravaSync(request, env);
       if (path === '/app/strava/disconnect') return await stravaDisconnect(request, env);
       if (path === '/app/logout') return await appLogout(request, env);
+      if (path === '/app/referral') return await appReferral(request, env);
+      if (path === '/app/order') return await appOrder(request, env);
       if (path === '/app/profile') return await appProfile(request, env);
       if (path === '/app/workout') return await appWorkoutAdd(request, env);
       if (path === '/app/workout-del') return await appWorkoutDel(request, env);
