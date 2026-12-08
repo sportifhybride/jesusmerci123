@@ -798,3 +798,20 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .cartline b#cartBase.striked{text-decoration:line-through;color:#8d9895}
 .promox{background:none;border:0;color:#9aa6a2;text-decoration:underline;font-size:12px;cursor:pointer;padding:0 0 0 6px}
 .promolab{display:block;font-size:12px;font-weight:800;letter-spacing:.08em;color:#c0cac6;margin:0 0 6px;text-transform:uppercase}
+
+.chips{list-style:none;display:flex;flex-wrap:wrap;gap:8px;padding:0;margin:10px 0 4px}.chips li{font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel)}
+.exh{margin:34px 0 4px}.siteex .phones{margin-bottom:14px}
+.featwrap{margin-top:46px}.featgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:16px}
+.feat{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}.feat h4{margin:0 0 6px;font-size:16px}.feat p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}
+.steps{list-style:none;counter-reset:st;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:0;margin:16px 0 0}
+.steps li{counter-increment:st;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 18px 18px 18px;display:flex;flex-direction:column;gap:6px}
+.steps li::before{content:counter(st);font-weight:800;width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent,#42ff8b);color:#04110a}
+.steps b{font-size:16px}.steps span{color:var(--muted);font-size:14px;line-height:1.5}
+@media(max-width:980px){.featgrid,.steps{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:560px){.featgrid,.steps{grid-template-columns:1fr}}
+
+.storegrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:16px}
+.storeopt{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:8px}
+.storeopt.so0{border-color:var(--accent,#42ff8b)}.storeopt h3{margin:0;font-size:18px}.sotag{font-size:12px;font-weight:800;letter-spacing:.04em;color:var(--accent,#42ff8b)}
+.soprice{font-weight:800;font-size:17px}.storeopt p{margin:0;color:var(--muted);font-size:14px;line-height:1.5}.storenote{margin-top:14px;font-size:13px}
+@media(max-width:980px){.storegrid{grid-template-columns:repeat(2,1fr)}}@media(max-width:560px){.storegrid{grid-template-columns:1fr}}
