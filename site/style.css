@@ -867,3 +867,11 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 @media(max-width:900px){.qlayout{grid-template-columns:1fr}.qsum{position:static}}
 @media(max-width:620px){.q3,.q4,.q5,.qrow,.qs:last-child .qrow,.qks:not([hidden]){grid-template-columns:1fr}}
 .duogrid{grid-template-columns:repeat(2,1fr)}
+
+.links a[href$="creation-site.html"],.links a[href$="creation-site"]{color:#c4b8ff}
+.links a[href$="creation-site.html"]:hover,.links a[href$="creation-site"]:hover{color:#e4deff;background:#b8a9ff1a}
+.links a[href$="creation-site.html"]:after,.links a[href$="creation-site"]:after{background:linear-gradient(90deg,#9d8cff,#c4b8ff)}
+.links a[aria-current=page][href$="creation-site.html"],.links a[aria-current=page][href$="creation-site"]{color:#d6ccff;background:#b8a9ff22}
+.links a[aria-current=page][href$="creation-site.html"]:after,.links a[aria-current=page][href$="creation-site"]:after{box-shadow:0 0 10px #b8a9ffaa}
+.links a[href$="creation-site.html"]:focus-visible,.links a[href$="creation-site"]:focus-visible{outline-color:#c4b8ff}
+.cx .eyebrow{color:#c4b8ff}
