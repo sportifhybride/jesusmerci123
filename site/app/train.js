@@ -473,5 +473,5 @@ function bind(root){
   var s=$('pgex');if(s)s.onchange=function(){pgEx=s.value;A.refresh()};
 }
 function ready(){return loaded}
-window.HC_TRAIN={strengthRecords:strengthRecords,showPlan:function(){trTab='plan'},progress:progressBody,homeBlocks:homeBlocks,openStrengthWith:openStrengthWith,u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
+window.HC_TRAIN={startRest:startRest,strengthRecords:strengthRecords,showPlan:function(){trTab='plan'},progress:progressBody,homeBlocks:homeBlocks,openStrengthWith:openStrengthWith,u:{openSheet:openSheet,today:today,nf:nf,pd:pd,ymd:ymd,addDays:addDays,dlabel:dlabel,ic:ic,shortd:shortd},stats:function(){return {W:W,loaded:loaded}},statsFor:function(){return profileStats()},openImport:openImport,load:load,ready:ready,home:home,list:list,bind:bind,reset:function(){W=[];loaded=false;failed=false;pgEx=''}};
 })();
