@@ -40,6 +40,24 @@ function card(){
 }
 function advBtn(){return '<div class="item" id="pladv"><span class="ib r">'+ic('heart',20)+'</span><span class="tx"><b>'+esc(t('pl_adv'))+'</b><span>'+(P.advice.length?P.advice.length+' '+esc(t('pl_advn')):esc(t('pl_adv_none')))+'</span></span>'+(P.unseenAdvice?'<span class="pill" style="height:22px">'+P.unseenAdvice+'</span>':'<span class="chev">'+ic('right',16)+'</span>')+'</div>'}
 function logVal(w,k){var r=P.logs.filter(function(x){return x.week===w&&x.k===k})[0];return r?r.v:''}
+function parseRow(r,blockName){
+  var m=/(\d+)\s*[×x]\s*(\d+)(?:\s*[-–]\s*(\d+))?/.exec(r.p||'');if(!m)return null;
+  var sets=Math.min(+m[1],8),reps=+m[2];if(!(sets>=1&&reps>=1&&reps<=40))return null;
+  var abs=/abdo/i.test(blockName||''),rest=abs?45:reps<=5?180:reps<=8?120:90;
+  var rm=/(?:repos|récup\w*)\s*(\d+)\s*(min|s)/i.exec((r.p||'')+' '+(r.c||''));if(rm)rest=Math.min(300,rm[2].toLowerCase()==='min'?+rm[1]*60:+rm[1]);
+  return {name:r.n,sets:sets,reps:reps,rest:rest};
+}
+function guide(n,se,i){
+  var list=[],keys=[],j=0;
+  se.blocks.forEach(function(b){b.rows.forEach(function(r){var k='s'+i+'r'+(j++),x=parseRow(r,b.h);if(x){list.push(x);keys.push(k)}})});
+  if(!list.length)return A.toast(t('pg_none'));
+  close();
+  window.HC_TRAIN.openStrengthWith(list,{title:se.title,rest:list[0].rest,onSaved:function(exs){
+    exs.forEach(function(e){var ix=-1;list.forEach(function(x,q){if(ix<0&&x.name===e.name)ix=q});if(ix<0)return;
+      var v=e.sets.filter(function(s){return s.done&&s.reps}).map(function(s){return (s.kg?String(s.kg).replace('.',','):'0')+'×'+s.reps}).join(' · ').slice(0,60);if(!v)return;
+      A.api('app/plan-log',{week:n,k:keys[ix],v:v}).then(function(){var r=P.logs.filter(function(x){return x.week===n&&x.k===keys[ix]})[0];if(r)r.v=v;else P.logs.push({week:n,k:keys[ix],v:v})}).catch(function(){})})
+  }});
+}
 function openWeek(n){
   var w=P.weeks.filter(function(x){return x.w===n})[0];if(!w||w.locked)return;
   var s=open('plw');
@@ -48,10 +66,10 @@ function openWeek(n){
     return '<div class="card"><div class="lbl">'+esc(se.title)+(se.day?' · '+esc(se.day):'')+'</div>'+(se.note?'<p class="small muted" style="margin:6px 0">'+esc(se.note)+'</p>':'')
      +se.blocks.map(function(b){return '<div class="lbl" style="margin-top:12px;color:var(--sig)">'+esc(b.h)+'</div>'+b.rows.map(function(r){var k='s'+i+'r'+(j++);
        return '<div style="padding:8px 0;border-bottom:1px solid #18221f"><b style="font-size:14.5px">'+esc(r.n)+'</b><div class="small" style="color:var(--mut)">'+esc(r.p||'')+(r.c?' — '+esc(r.c):'')+'</div>'
-        +(se.test?'':'<input class="plin" data-k="'+k+'" type="text" maxlength="24" inputmode="decimal" placeholder="'+esc(t('pl_load'))+'" value="'+esc(logVal(n,k))+'" style="margin-top:6px;height:38px;width:100%">')+'</div>'}).join('')}).join('')
-     +(se.test&&P.jumps?'<button class="btn" type="button" data-go="tools" data-tool-go="jump" style="margin-top:12px">'+esc(t('tl_jump'))+'</button>':'')+'</div>';
+        +(se.test?'':'<input class="plin" data-k="'+k+'" type="text" maxlength="60" inputmode="decimal" placeholder="'+esc(t('pl_load'))+'" value="'+esc(logVal(n,k))+'" style="margin-top:6px;height:38px;width:100%">')+'</div>'}).join('')}).join('')
+     +(se.test?'':'<button class="btn" type="button" data-guide="'+i+'" style="margin-top:12px">'+esc(t('pl_guide'))+'</button><p class="small muted" style="margin:6px 0 0">'+esc(t('pl_guide_d'))+'</p>')+(se.test&&P.jumps?'<button class="btn" type="button" data-go="tools" data-tool-go="jump" style="margin-top:12px">'+esc(t('tl_jump'))+'</button>':'')+'</div>';
   }).join('');
-  s.sh.onclick=function(e){if(e.target.closest('[data-x]'))return close();var g=e.target.closest('[data-go]');if(g){close();A.go('tools');}};
+  s.sh.onclick=function(e){if(e.target.closest('[data-x]'))return close();var gd=e.target.closest('[data-guide]');if(gd)return guide(n,w.sessions[+gd.dataset.guide],+gd.dataset.guide);var g=e.target.closest('[data-go]');if(g){close();A.go('tools');}};
   s.sh.onchange=function(e){var i=e.target.closest('.plin');if(!i)return;A.api('app/plan-log',{week:n,k:i.dataset.k,v:i.value}).then(function(){var r=P.logs.filter(function(x){return x.week===n&&x.k===i.dataset.k})[0];if(r)r.v=i.value;else P.logs.push({week:n,k:i.dataset.k,v:i.value})}).catch(function(x){A.toast(x.message)})};
   if(P.newWeek&&n===P.unlocked)A.api('app/plan-seen',{}).then(function(){P.newWeek=false}).catch(function(){});
 }

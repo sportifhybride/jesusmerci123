@@ -124,9 +124,9 @@ function openStrength(){
   sh.sh.onclick=lgClick;sh.sh.oninput=lgInput;
   sh.bg.onclick=function(){};
 }
-function openStrengthWith(list){
-  if(sh)return;
-  S={exs:list.map(function(x){var e=newEx(x.name);while(e.sets.length<x.sets)e.sets.push({kg:'',reps:'',done:false});e.sets=e.sets.slice(0,Math.max(1,x.sets));return e}),rest:90,start:Date.now(),step:'log'};
+function openStrengthWith(list,opts){
+  if(sh)return;opts=opts||{};
+  S={exs:list.map(function(x){var e=newEx(x.name);while(e.sets.length<x.sets)e.sets.push({kg:'',reps:'',done:false});e.sets=e.sets.slice(0,Math.max(1,x.sets));if(x.reps)e.sets.forEach(function(st){if(!st.reps)st.reps=String(x.reps)});if(x.rest)e.rest=x.rest;return e}),rest:opts.rest||90,start:Date.now(),step:'log',title:opts.title||'',planHook:opts.onSaved||null};
   sh=openSheet(true,'lg');sh.sh.classList.add('pad');lgRender();
   sh.sh.onclick=lgClick;sh.sh.oninput=lgInput;
   sh.bg.onclick=function(){};
@@ -145,7 +145,7 @@ function lgClick(e){
   var b=e.target.closest('[data-a]');if(!b)return;var a=b.dataset.a,i=+b.dataset.e,j=+b.dataset.s;
   if(a==='close')return closeLg();
   if(a==='rest'){S.rest=+b.dataset.s;return lgRender()}
-  if(a==='tick'){var s=S.exs[i].sets[j];if(!s.done&&!(num(s.reps)>0)){var r=sh.sh.querySelector('[data-f="reps"][data-e="'+i+'"][data-s="'+j+'"]');if(r)r.focus();return}s.done=!s.done;lgRender();if(s.done)startRest(S.rest);else stopRest();return}
+  if(a==='tick'){var s=S.exs[i].sets[j];if(!s.done&&!(num(s.reps)>0)){var r=sh.sh.querySelector('[data-f="reps"][data-e="'+i+'"][data-s="'+j+'"]');if(r)r.focus();return}s.done=!s.done;lgRender();if(s.done)startRest(S.exs[i].rest||S.rest);else stopRest();return}
   if(a==='addset'){var ss=S.exs[i].sets,l=ss[ss.length-1];ss.push({kg:l?l.kg:'',reps:l?l.reps:'',done:false});return lgRender()}
   if(a==='rmset'){S.exs[i].sets.pop();return lgRender()}
   if(a==='rmex'){S.exs.splice(i,1);return lgRender()}
@@ -212,6 +212,7 @@ function lgSave(){
   var exs=lgCollect(),prs=prsFor(exs),btn=sh.sh.querySelector('[data-a="save"]');btn.disabled=true;
   var vol=0,sets=0;exs.forEach(function(e){e.sets.forEach(function(s){vol+=setVol(s);sets++})});
   A.api('app/workout',{kind:'strength',day:today(),title:(S.title||'').trim(),duration_min:dur,srpe:S.effort,data:{exercises:exs}}).then(function(){
+    if(S.planHook){try{S.planHook(exs)}catch(e){}}
     stopRest();S.step='done';
     return load().then(function(){
       var h='<div class="grab"></div><div style="text-align:center;padding:14px 0 6px"><div class="empty" style="border:0;padding:0;margin:0"><div class="ib" style="background:rgba(53,255,132,.14)">'+ic('check',26)+'</div></div><h2 style="margin:6px 0 0">'+esc(t('sm_t'))+'</h2></div>';

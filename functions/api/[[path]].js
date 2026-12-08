@@ -764,7 +764,7 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 /* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
-const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL"];
+const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT"];
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS promo_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS promo_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, percent REAL NOT NULL, starts_at TEXT, expires_at TEXT, max_uses INTEGER, active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -1255,6 +1255,16 @@ async function weeklySummary(env, u, l) {
   const tail = n === 0 ? { fr: ' Une nouvelle semaine commence demain, un petit pas suffit.', en: ' A new week starts tomorrow, one small step is enough.', es: ' Mañana empieza una nueva semana, un pequeño paso basta.' }[l] : { fr: ' Bravo pour ta régularité !', en: ' Well done for staying consistent!', es: '¡Bien por tu regularidad!' }[l];
   return head + parts.join(' · ') + '.' + tail;
 }
+/* notification d'evenement (semaine ouverte, inactivite) vers un utilisateur qui a active les notifications */
+async function pushUser(env, userId, kind) {
+  if (!userId) return false;
+  const r = await env.DB.prepare('SELECT sub, enabled FROM app_reminders WHERE user_id = ?').bind(userId).first();
+  if (!r || !r.sub || !r.enabled) return false;
+  await env.DB.prepare('UPDATE app_reminders SET pending = ? WHERE user_id = ?').bind(kind, userId).run();
+  const st = await sendPush(env, await vapid(env), JSON.parse(r.sub));
+  if (st === 404 || st === 410) { await env.DB.prepare('UPDATE app_reminders SET sub = NULL WHERE user_id = ?').bind(userId).run(); return false; }
+  return st < 300;
+}
 async function appPushNext(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
@@ -1262,6 +1272,8 @@ async function appPushNext(request, env) {
   if (!r || !r.pending) return json({ kind: '' });
   await env.DB.prepare('UPDATE app_reminders SET pending = NULL WHERE user_id = ?').bind(u.id).run();
   const l = ['fr', 'en', 'es'].includes(u.lang) ? u.lang : 'fr';
+  if (/^week:\d+$/.test(r.pending)) { const n = r.pending.slice(5); return json({ kind: 'week', body: ({ fr: 'Ta semaine ' + n + ' est ouverte. C’est parti, ouvre ta séance.', en: 'Your week ' + n + ' is open. Let’s go, open your session.', es: 'Tu semana ' + n + ' está abierta. Vamos, abre tu sesión.' })[l] }); }
+  if (r.pending === 'idle') return json({ kind: 'idle', body: ({ fr: 'Ça fait quelques jours sans séance. Ta prochaine t’attend dans l’appli, une petite suffit pour repartir.', en: 'A few days without a session. Your next one is waiting in the app, a short one is enough to restart.', es: 'Llevas unos días sin sesión. La siguiente te espera en la app, una corta basta para retomar.' })[l] });
   if (r.pending === 'water') return json({ kind: 'water', body: ({ fr: 'Pense à boire un verre d’eau. Ton corps te remerciera.', en: 'Time for a glass of water. Your body will thank you.', es: 'Es hora de beber un vaso de agua. Tu cuerpo te lo agradecerá.' })[l] });
   if (r.pending === 'sleep') return json({ kind: 'sleep', body: ({ fr: 'Il est bientôt l’heure de dormir. Un bon sommeil, c’est la moitié de la progression.', en: 'Almost bedtime. Good sleep is half of your progress.', es: 'Casi es hora de dormir. Dormir bien es la mitad del progreso.' })[l] });
   if (r.pending === 'weekly') return json({ kind: 'weekly', body: await weeklySummary(env, u, l) });
@@ -1820,7 +1832,7 @@ async function appPlanLog(request, env) {
   const { pi } = await planNeeds(request, env);
   const b = await readBody(request);
   const row = await planRow(env, pi.orderId); const st = planState(row);
-  const week = parseInt(b.week, 10), k = String(b.k || ''), v = clean(b.v, 24);
+  const week = parseInt(b.week, 10), k = String(b.k || ''), v = clean(b.v, 60);
   if (!(week >= 1 && week <= PLAN_WEEKS) || !/^s\d{1,2}r\d{1,2}(\.\d{1,2})?$/.test(k)) throw new HttpError(400, 'Saisie invalide.');
   if (!st.started || st.ended || week > st.unlocked) throw new HttpError(403, 'Cette semaine n’est pas encore ouverte.');
   if (!v) await env.DB.prepare('DELETE FROM app_plan_logs WHERE order_id = ? AND week = ? AND k = ?').bind(pi.orderId, week, k).run();
@@ -1929,7 +1941,7 @@ async function adminEventsSeen(request, env) {
 /* cron : ouverture hebdomadaire (e-mail) et fin de programme */
 async function planCron(env) {
   const { results } = await env.DB.prepare(
-    `SELECT p.order_id, p.started_at, p.notified_week, p.unlock_to, p.end_sent, o.ref, o.client_prenom, o.produit, o.niveau, (SELECT email FROM app_codes c WHERE c.order_id = p.order_id AND c.revoked = 0 LIMIT 1) AS email
+    `SELECT p.order_id, p.user_id, p.idle_sent, p.started_at, p.notified_week, p.unlock_to, p.end_sent, o.ref, o.client_prenom, o.produit, o.niveau, (SELECT email FROM app_codes c WHERE c.order_id = p.order_id AND c.revoked = 0 LIMIT 1) AS email
      FROM app_plan p JOIN orders o ON o.id = p.order_id WHERE p.end_sent = 0 LIMIT 200`).all();
   for (const r of results) {
     const st = planState(r);
@@ -1937,6 +1949,14 @@ async function planCron(env) {
     if (st.started && st.unlocked > r.notified_week && st.unlocked <= PLAN_WEEKS && !st.ended) {
       if (mailOk) await sendMail(env, r.email, 'Semaine ' + st.unlocked + ' ouverte · ' + 'Hybride Coaching', 'Salut ' + (r.client_prenom || '') + ',\n\nLa semaine ' + st.unlocked + ' de ton programme vient de s’ouvrir dans l’application : ' + SITE + '/app/\n\nVictor · Hybride Coaching');
       await env.DB.prepare('UPDATE app_plan SET notified_week = ? WHERE order_id = ?').bind(st.unlocked, r.order_id).run();
+      try { await pushUser(env, r.user_id, 'week:' + st.unlocked); } catch (e) { console.error('push week', e && e.message); }
+    } else if (st.started && !st.ended && r.user_id) {
+      try {
+        const today = new Date().toISOString().slice(0, 10), h = new Date().getUTCHours() + 1;
+        const la = await env.DB.prepare('SELECT MAX(day) AS d FROM app_workouts WHERE user_id = ?').bind(r.user_id).first();
+        const since = Math.max(Date.parse((la && la.d) || '1970-01-01'), Date.parse(String(r.started_at || '').slice(0, 10) || '1970-01-01'), Date.parse(r.idle_sent || '1970-01-01'));
+        if (h >= 9 && h <= 20 && Date.now() - since > 4 * 86400000 && await pushUser(env, r.user_id, 'idle')) await env.DB.prepare('UPDATE app_plan SET idle_sent = ? WHERE order_id = ?').bind(today, r.order_id).run();
+      } catch (e) { console.error('push idle', e && e.message); }
     }
     if (st.ended) {
       if (mailOk) await sendMail(env, r.email, 'Ton programme est terminé · bravo', 'Salut ' + (r.client_prenom || '') + ',\n\nTes 9 semaines sont terminées, bravo. Ton programme n’est plus accessible (confidentialité), mais ton historique et tes résultats restent dans l’application : ' + SITE + '/app/\nTu y trouveras ta progression de la semaine 1 à la semaine 9 et la suite possible.\n\nVictor · Hybride Coaching');

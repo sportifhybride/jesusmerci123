@@ -150,3 +150,5 @@ input[type=time],input[type=date]{width:100%;background:#0f1514;border:1px solid
 .item.own .tx b{color:#ffe9b0}.item.own .tx span{color:#d9c490}
 .item.own .pill{background:linear-gradient(135deg,#ffe29a,#f5a623);color:#2a1a00;border-color:#ffe29a;font-weight:800}
 @media (prefers-reduced-motion:reduce){.item.own::after{animation:none;display:none}}
+
+.offb{position:fixed;left:12px;right:12px;top:calc(env(safe-area-inset-top,0px) + 8px);z-index:9999;background:#2a200a;color:#ffcf7a;border:1px solid #6b4f12;border-radius:12px;padding:10px 14px;font-size:13px;font-weight:700;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.5)}
