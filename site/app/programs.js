@@ -21,7 +21,7 @@ function body(){
   var own=ownId();
   var groups=CAT.map(function(g){return [g[0],own&&g[1].indexOf(own)>=0?[own].concat(g[1].filter(function(x){return x!==own})):g[1]]});
   if(own)groups.sort(function(a,b){return (a[1][0]===own?0:1)-(b[1][0]===own?0:1)});
-  h+=groups.map(function(g){return '<div class="sechead"><h2>'+esc(t('pgg_'+g[0]))+'</h2></div>'+g[1].map(function(id){var mineP=id===own;return '<div class="item'+(mineP?' own':'')+'" data-pc="'+id+'"'+(mineP?' data-own="1"':'')+' style="cursor:pointer"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pg_'+id))+'</b><span>'+esc(t('pg_'+id+'_d'))+'</span></span><span class="pill'+(mineP||FORCE.indexOf(id)>=0?'':' none')+'">'+esc(mineP?'Ton programme':t(FORCE.indexOf(id)>=0?'pg_avail':'pg_soon'))+'</span></div>'}).join('')}).join('');
+  h+=groups.map(function(g){return '<div class="sechead"><h2>'+esc(t('pgg_'+g[0]))+'</h2></div>'+g[1].map(function(id){var mineP=id===own;return '<div class="item'+(mineP?' own':'')+'" data-pc="'+id+'"'+(mineP?' data-own="1"':'')+' style="cursor:pointer"><span class="ib f">'+ic('train',20)+'</span><span class="tx"><b>'+esc(t('pg_'+id))+'</b><span>'+esc(t('pg_'+id+'_d'))+'</span></span><span class="pill'+(mineP||FORCE.indexOf(id)>=0?'':' none')+'">'+esc(mineP?({en:'Your program',es:'Tu programa'}[document.documentElement.lang]||'Ton programme'):t(FORCE.indexOf(id)>=0?'pg_avail':'pg_soon'))+'</span></div>'}).join('')}).join('');
   h+='<p class="small muted" style="margin:22px 2px 0;text-align:center">'+esc(t('pg_scan_q'))+' <a href="#" data-pscan="1" style="color:var(--mut);text-decoration:underline">'+esc(t('pg_scan_a'))+'</a></p>';
   return h;
 }
