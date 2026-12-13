@@ -913,3 +913,12 @@ body.fam-force main .fcol.on{border-color:#8a2c35}body.fam-detente main .fcol.on
 .trialerr{color:#ff9a9a;font-size:13px;margin:0}.trialcode{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px dashed var(--line);border-radius:12px;padding:12px 14px;margin:14px 0}.trialcode b{font-size:18px;letter-spacing:.06em;color:var(--green)}
 .trialbox .btn{width:100%;text-align:center;display:block;box-sizing:border-box}
 html.trial-open{overflow:hidden}
+
+/* accueil : bouton quiz + quiz en fenêtre */
+.hero .buttons{flex-wrap:wrap}.hero .quizbtn{flex:1 0 100%;text-align:center;background:linear-gradient(120deg,#35ff84,#7dffb4);color:#04120a;box-shadow:0 0 0 1px rgba(53,255,132,.5),0 10px 30px -10px rgba(53,255,132,.55)}
+#quiz{display:none}
+#quiz.qopen{display:block;position:fixed;inset:0;z-index:300;overflow:auto;background:rgba(3,6,5,.9);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);padding:max(18px,env(safe-area-inset-top)) 14px 40px;margin:0;max-width:none;opacity:1!important;transform:none!important}
+#quiz.qopen .quizbox{max-width:780px;margin:0 auto;position:relative}
+.qclose{position:absolute;top:12px;right:12px;width:42px;height:42px;border-radius:50%;border:1px solid #2c3a36;background:#0a0f0e;color:#eef3f0;font-size:24px;line-height:1;cursor:pointer;z-index:2}
+html.qlock{overflow:hidden}
+@media(max-width:640px){.hero .buttons .btn{flex:1 0 100%;text-align:center}}

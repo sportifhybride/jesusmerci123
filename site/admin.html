@@ -27,6 +27,8 @@
 @media(max-width:900px){.dgrid{grid-template-columns:1fr}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;overflow:hidden}
 .card h3{margin:0 0 10px;font-size:16px}
+.card{min-height:0!important;position:static}.card:after,.card:before{display:none!important}.card:hover{transform:none}
+.card .kpis{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
 .todo{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 18px}
 .todo button{border:1px solid #ffb43a;background:#241b08;color:#ffcf7a;border-radius:10px;padding:10px 14px;font-weight:800;cursor:pointer}
 .todo .ok{border:1px solid var(--line);background:transparent;color:#c0cac6;border-radius:10px;padding:10px 14px;font-weight:700}
@@ -52,11 +54,12 @@
 <input id="key" type="password" placeholder="Mot de passe" autocomplete="current-password" style="max-width:420px"><div id="setupBox" hidden><p class="muted">Première connexion : crée ton mot de passe d'administration (10 caractères minimum).</p><input id="npw" type="password" placeholder="Nouveau mot de passe" autocomplete="new-password" style="max-width:420px"><input id="npw2" type="password" placeholder="Confirme le mot de passe" autocomplete="new-password" style="max-width:420px;margin-top:8px"></div><div id="codeBox" hidden><p class="muted">Un code à 3 chiffres vient d'être envoyé à ton adresse e-mail.</p><input id="code" inputmode="numeric" maxlength="3" placeholder="Code à 3 chiffres" autocomplete="one-time-code" style="max-width:220px"></div><div class="buttons"><button class="btn" id="go" type="button">ENTRER</button></div><p class="mini" id="err"></p></div>
 <div id="panel" hidden>
 <div class="stats" id="top"></div>
-<div class="admtabs"><button type="button" data-tab="dash" class="on">Tableau de bord <span id="dashN"></span></button><button type="button" data-tab="orders">Commandes</button><button type="button" data-tab="promos">Codes promo</button><button type="button" data-tab="clients">Clients</button><button type="button" data-tab="leads">Contacts <span id="leadN"></span></button><button type="button" data-tab="relances">Relances d'avis <span id="relN"></span></button><button type="button" data-tab="revenus">Revenus</button><button type="button" data-tab="stats">Par programme</button><button type="button" data-tab="reviews">Avis <span id="pendN"></span></button><button type="button" data-tab="codes">Codes d'avis</button><button type="button" data-tab="suivi">Suivi clients</button><button type="button" data-tab="plans">Programmes app <span id="planN"></span></button><button type="button" data-tab="appcodes">Codes app</button><button type="button" data-tab="settings">Paramètres</button></div>
+<div class="admtabs"><button type="button" data-tab="dash" class="on">Tableau de bord <span id="dashN"></span></button><button type="button" data-tab="analytics">Analytique</button><button type="button" data-tab="orders">Commandes</button><button type="button" data-tab="promos">Codes promo</button><button type="button" data-tab="clients">Clients</button><button type="button" data-tab="leads">Contacts <span id="leadN"></span></button><button type="button" data-tab="relances">Relances d'avis <span id="relN"></span></button><button type="button" data-tab="revenus">Revenus</button><button type="button" data-tab="stats">Par programme</button><button type="button" data-tab="reviews">Avis <span id="pendN"></span></button><button type="button" data-tab="codes">Codes d'avis</button><button type="button" data-tab="suivi">Suivi clients</button><button type="button" data-tab="plans">Programmes app <span id="planN"></span></button><button type="button" data-tab="appcodes">Codes app</button><button type="button" data-tab="settings">Paramètres</button></div>
 <section data-pane="dash">
 <div class="buttons"><button class="btn alt" id="dashRefresh" type="button">ACTUALISER</button></div>
 <div id="dashBox"><p class="muted">Chargement…</p></div>
 </section>
+<section data-pane="analytics" hidden><div class="buttons"><button class="btn alt" id="anRefresh" type="button">ACTUALISER</button></div><div id="anBox"><p class="muted">Chargement…</p></div></section>
 <section data-pane="orders" hidden>
 <div class="filters" id="ofilters">
 <input id="oq" type="search" placeholder="Rechercher : nom, e-mail, référence, programme, code promo…">
@@ -131,5 +134,6 @@
 <section data-pane="settings" hidden><h3 style="margin:0 0 8px">Changer mon mot de passe</h3><p class="muted">10 caractères minimum. Les autres connexions ouvertes seront fermées.</p><div class="buttons" style="flex-direction:column;align-items:flex-start;gap:8px"><input id="curpw" type="password" placeholder="Mot de passe actuel" autocomplete="current-password" style="max-width:360px"><input id="newpw" type="password" placeholder="Nouveau mot de passe" autocomplete="new-password" style="max-width:360px"><input id="newpw2" type="password" placeholder="Confirme le nouveau mot de passe" autocomplete="new-password" style="max-width:360px"><button class="btn" id="chgpw" type="button">CHANGER LE MOT DE PASSE</button></div></section>
 </div>
 </main>
+<script src="admin-analytics.js" defer></script>
 <script src="admin.js"></script>
 </body></html>

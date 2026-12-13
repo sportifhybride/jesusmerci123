@@ -151,6 +151,7 @@
     if(n==='plans')loadPlans().catch(function(e){alert(e.message)});
     if(n==='appcodes')loadAppCodes().catch(function(e){alert(e.message)});
     if(n==='dash')drawDash();
+    if(n==='analytics'&&window.HCA&&window.HCA.draw)window.HCA.draw();
     if(n==='promos')loadPromos().catch(function(e){alert(e.message)});
     if(n==='codes')loadCodes().catch(function(e){alert(e.message)});
   }
@@ -219,6 +220,7 @@ var i=e.target.closest('input[data-d]');if(!i)return;var id=i.dataset.id,o=ORD.f
   var MN=['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
   function isPaid(o){return o.status==='payee'}
   function e2(n){return (Math.round((n||0)*100)/100).toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:2})+' €'}
+  window.HCA={call:call,ord:function(){return ORD},led:function(){return LED},totals:totals,e2:e2,esc:esc};
   function lastMonths(n){var a=[],d=new Date();for(var i=n-1;i>=0;i--){a.push(new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()-i,1)).toISOString().slice(0,7))}return a}
   function pct(a,b){if(!b)return a?null:0;return (a-b)/b*100}
   function delta(a,b,label){var p=pct(a,b);if(p===null)return '<span class="dl up">nouveau</span>';var r=Math.round(p);return '<span class="dl '+(r>0?'up':r<0?'down':'flat')+'">'+(r>0?'+':'')+r+' % '+label+'</span>'}

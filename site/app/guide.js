@@ -4,7 +4,7 @@
 var A=window.HC_APP,t=A.t,esc=A.esc,U=window.HC_UI;
 function T(){return window.HC_TRAIN.u}
 function ic(n,s){return U.icon(n,s||22)}
-var SLIDES=[['home','gd_s1'],['train','gd_s2'],['food','gd_s3'],['tools','gd_s4']];
+var SLIDES=[['home','gd_s1'],['train','gd_s2'],['food','gd_s3'],['tools','gd_s4'],['users','gd_s5']];
 var SECS=[['home','gd_a'],['train','gd_b'],['food','gd_c'],['prog','gd_d'],['tools','gd_e'],['run','gd_f'],['timer','gd_g'],['heart','gd_h']];
 var tour=null;
 function markDone(){var u=A.user();if(u&&u.prefs)u.prefs.guide=1;A.api('app/prefs',{prefs:{guide:1}}).then(function(d){var u2=A.user();if(u2)u2.prefs=d.prefs}).catch(function(){})}

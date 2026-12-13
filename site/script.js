@@ -1243,3 +1243,22 @@ addEventListener('beforeprint',function(){els.forEach(function(e){e.classList.ad
     if(b){ e.preventDefault(); open(b.getAttribute('data-trial')); }
   });
 })();
+
+/* quiz en fenêtre (accueil) */
+(function(){
+  var b=document.getElementById('quiz'),qb=b&&b.querySelector('.quizbox'); if(!b||!qb) return;
+  var L=(document.documentElement.lang||'fr').slice(0,2),lab={fr:'Fermer',en:'Close',es:'Cerrar'}[L]||'Fermer';
+  var x=document.createElement('button'); x.type='button'; x.className='qclose'; x.setAttribute('aria-label',lab); x.textContent='\u00d7'; qb.insertBefore(x,qb.firstChild);
+  var last=null;
+  function open(){ last=document.activeElement; b.classList.add('qopen'); document.documentElement.classList.add('qlock'); b.scrollTop=0; x.focus(); }
+  function close(){ b.classList.remove('qopen'); document.documentElement.classList.remove('qlock'); if(location.hash==='#quiz'){ try{ history.replaceState(null,'',location.pathname+location.search); }catch(e){} } if(last&&last.focus) last.focus(); }
+  x.addEventListener('click',close);
+  b.addEventListener('click',function(e){ if(e.target===b) close(); });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape'&&b.classList.contains('qopen')) close(); });
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[href]'); if(!a) return;
+    var h=a.getAttribute('href'); if(h!=='#quiz'&&!/index\.html#quiz$/.test(h)&&!/^\/(en\/|es\/)?#quiz$/.test(h)) return;
+    if(h==='#quiz'||a.pathname===location.pathname){ e.preventDefault(); open(); }
+  });
+  if(location.hash==='#quiz') open();
+})();
