@@ -138,7 +138,8 @@ document.addEventListener('DOMContentLoaded',function(){
   var el=document.getElementById('coachedCount');
   var fill=document.getElementById('counterFill');
   if(el){
-    el.textContent=n;
+    var t0=null;function step(ts){if(!t0)t0=ts;var k=Math.min(1,(ts-t0)/1100);el.textContent=Math.round(n*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(step)}
+    if(window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches)el.textContent=n;else{el.textContent=0;requestAnimationFrame(step)}
     if(fill){ setTimeout(function(){ fill.style.width=Math.min(100,(n/50)*100)+'%'; },150); }
   }
   window.hcIncrementCoached=function(){
