@@ -40,7 +40,7 @@ function api(path,body){
 }
 function toast(m){var d=document.createElement('div');d.className='toast';d.textContent=m;document.body.appendChild(d);setTimeout(function(){d.remove()},2200)}
 function langBar(){return '<div class="langs">'+LANGS.map(function(l){return '<button type="button" class="chip'+(l===lang?' on':'')+'" data-lang="'+l+'">'+l.toUpperCase()+'</button>'}).join('')+'</div>'}
-function brand(){return '<div class="brand"><img src="../assets/logo.webp" alt="" style="filter:invert(1)"><div>SPORTIF HYBRIDE<small>COACHING</small></div></div>'+(user&&user.prenom?'<div class="topr"><button type="button" class="toolbtn" data-go="tools" aria-label="'+esc(t('t_tools'))+'">'+window.HC_UI.icon('tools',20)+'</button><div class="avatar" data-go="me" style="cursor:pointer" role="button" aria-label="'+esc(t('t_me'))+'">'+esc(user.prenom.trim().charAt(0).toUpperCase())+'</div></div>':'')}
+function brand(){return '<div class="brand"><img src="../assets/logo.webp" alt="" style="filter:invert(1)"><div>SPORTIF HYBRIDE<small>COACHING</small></div></div>'+(user&&user.prenom?'<div class="topr"><button type="button" class="toolbtn" data-go="tools" aria-label="'+esc(t('t_tools'))+'">'+window.HC_UI.icon('tools',20)+'</button><div class="avatar" data-go="prof" style="cursor:pointer" role="button" aria-label="'+esc(t('t_me'))+'">'+esc(user.prenom.trim().charAt(0).toUpperCase())+'</div></div>':'')}
 
 /* ---------- écran code ---------- */
 function gatePlans(){
@@ -118,9 +118,9 @@ function readDraft(){var g=function(id){var e=document.getElementById(id);return
 
 window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},reloadUser:function(){return api('app/me').then(function(d){if(d&&d.user)user=d.user}).catch(function(){})},refresh:function(){if(user&&user.complete)app()},go:function(tb){tab=tb;tool=null;window.scrollTo(0,0);app()}};
 /* ---------- application ---------- */
-var TABS=[['home','home','t_home'],['train','train','t_train'],['comm','users','t_comm'],['track','prog','t_track']];
+var TABS=[['home','home','t_home'],['train','train','t_train'],['track','prog','t_track'],['comm','users','t_comm'],['prof','user','t_prof']];
 var TRK=['evo','nutri','sleep'],lastTrk='evo';try{var _lt=localStorage.getItem('hc_trk');if(TRK.indexOf(_lt)>=0)lastTrk=_lt}catch(e){}
-function onTab(x){return x==='track'?TRK.indexOf(tab)>=0:tab===x}
+function onTab(x){return x==='track'?TRK.indexOf(tab)>=0:x==='prof'?(tab==='prof'||tab==='me'):tab===x}
 function shell(inner){
   var sub=TRK.indexOf(tab)>=0?'<div class="subnav">'+[['evo','t_evo'],['nutri','t_nutri'],['sleep','t_sleep']].map(function(x){return '<button type="button" data-tab="'+x[0]+'" class="'+(tab===x[0]?'on':'')+'">'+esc(t(x[1]))+'</button>'}).join('')+'</div>':'';
   if(sub){var k=inner.indexOf('<div class="top">');if(k>=0){var dp=0,re=/<div\b|<\/div>/g,mm;re.lastIndex=k;while((mm=re.exec(inner))){dp+=mm[0]==='</div>'?-1:1;if(dp===0){var e=mm.index+6;inner=inner.slice(0,e)+sub+inner.slice(e);sub='';break}}}}
@@ -166,15 +166,15 @@ function openEdit(){
 }
 function app(){
   var X=(tab==='tools'&&tool&&window.HC_TOOLS)?window.HC_TOOLS.open(tool):null;
-  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='nutri'?window.HC_NUTRI.view():tab==='evo'?window.HC_EVO.view():tab==='sleep'?window.HC_EVO.sleepView():tab==='comm'?window.HC_COMM.view():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
+  var inner=tab==='home'?viewHome():tab==='train'?window.HC_TRAIN.list():tab==='nutri'?window.HC_NUTRI.view():tab==='evo'?window.HC_EVO.view():tab==='sleep'?window.HC_EVO.sleepView():tab==='comm'?window.HC_COMM.view():tab==='prof'?window.HC_COMM.viewProf():tab==='tools'?(X?X.html:window.HC_TOOLS.menu()):viewMe();
   var y=window.scrollY;
   root.innerHTML=shell(inner);
-  [].forEach.call(root.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){var nt=b.dataset.tab;if(nt==='track')nt=TRK.indexOf(tab)>=0?tab:lastTrk;if(TRK.indexOf(nt)>=0){lastTrk=nt;try{localStorage.setItem('hc_trk',nt)}catch(e){}}if(tab!==nt){tab=nt;tool=null;window.scrollTo(0,0);if(nt==='comm'&&window.HC_COMM)window.HC_COMM.open()}else if(tab==='tools'&&tool){tool=null}app()}});
+  [].forEach.call(root.querySelectorAll('[data-tab]'),function(b){b.onclick=function(){var nt=b.dataset.tab;if(nt==='track')nt=TRK.indexOf(tab)>=0?tab:lastTrk;if(TRK.indexOf(nt)>=0){lastTrk=nt;try{localStorage.setItem('hc_trk',nt)}catch(e){}}if(tab!==nt){tab=nt;tool=null;window.scrollTo(0,0);if(nt==='comm'&&window.HC_COMM)window.HC_COMM.open();if(nt==='prof'&&window.HC_COMM)window.HC_COMM.openProf()}else if(tab==='tools'&&tool){tool=null}app()}});
   if(tab==='tools'){
     if(X){X.bind();var bk=document.getElementById('toolback');if(bk)bk.onclick=function(){tool=null;window.scrollTo(0,0);app()}}
     else [].forEach.call(root.querySelectorAll('[data-tool]'),function(b){b.onclick=function(){tool=b.dataset.tool;window.scrollTo(0,0);app()}});
   }
-  [].forEach.call(root.querySelectorAll('[data-go]'),function(b){b.onclick=function(){tab=b.dataset.go;tool=b.dataset.toolGo||null;window.scrollTo(0,0);app()}});
+  [].forEach.call(root.querySelectorAll('[data-go]'),function(b){b.onclick=function(){tab=b.dataset.go;if(tab==='prof'&&window.HC_COMM)window.HC_COMM.openProf();tool=b.dataset.toolGo||null;window.scrollTo(0,0);app()}});
   if(tab==='home'||tab==='train')window.HC_TRAIN.bind(root);
   if(tab==='home'){
     var hm=root.querySelector('[data-m="home"]');if(hm)hm.onclick=function(){window.HC_GUIDE.openHome()};
@@ -182,7 +182,7 @@ function app(){
     var pl=root.querySelector('[data-plan]');if(pl)pl.onclick=function(){tab='train';tool=null;window.HC_TRAIN.showPlan&&window.HC_TRAIN.showPlan();window.scrollTo(0,0);app()};
   }
   if(tab==='train'&&window.HC_PROG)window.HC_PROG.bind(root);
-  if(tab==='comm')window.HC_COMM.bind(root);
+  if(tab==='comm'||tab==='prof')window.HC_COMM.bind(root);
   if(tab==='nutri')window.HC_NUTRI.bind(root);
   if(tab==='evo'||tab==='sleep')window.HC_EVO.bind(root);
   if(tab==='me'){
