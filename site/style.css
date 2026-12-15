@@ -932,3 +932,5 @@ html.qlock{overflow:hidden}
 .phone.p1{left:6%;top:34px;transform:rotate(-5deg);z-index:1}
 .phone.p2{right:4%;top:62px;transform:rotate(4deg);z-index:2}
 @media(max-width:800px){.appband.hasphones{grid-template-columns:1fr;gap:6px}.phones{height:270px;max-width:420px;width:100%;margin:0 auto}.phone{width:150px}}
+
+.hero .hproof{margin:14px 0 0;font-size:.86rem;color:var(--muted);line-height:1.5}.hero .hproof b{color:var(--text);font-weight:600}.hero .hproof .pst{color:#ffcf4a;letter-spacing:.5px}.hero .hproof a{color:var(--green);text-decoration:underline;text-underline-offset:3px}

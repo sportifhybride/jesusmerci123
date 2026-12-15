@@ -46,11 +46,11 @@ function stats(it){
 }
 function avatar(pseudo,id,cls){
   var ini=esc(String(pseudo||'?').charAt(0).toUpperCase());
-  return id?'<span class="cm-av '+(cls||'')+'"><img class="cm-avimg" src="/api/app/photo?id='+id+'" alt="" data-ini="'+ini+'"></span>':'<span class="cm-av '+(cls||'')+'">'+ini+'</span>';
+  return id?'<span class="cm-av '+(cls||'')+'"><img class="cm-avimg" decoding="async" loading="lazy" src="/api/app/photo?id='+id+'" alt="" data-ini="'+ini+'"></span>':'<span class="cm-av '+(cls||'')+'">'+ini+'</span>';
 }
 function thumbs(ids,mine){
   if(!ids||!ids.length)return '';
-  return '<div class="cm-ph n'+Math.min(ids.length,4)+'">'+ids.slice(0,4).map(function(id,i){return '<button type="button" class="cm-th" data-lb="'+ids.join(',')+'" data-i="'+i+'" data-mine="'+(mine?1:0)+'"><img loading="lazy" src="/api/app/photo?id='+id+'" alt=""></button>'}).join('')+'</div>';
+  return '<div class="cm-ph n'+Math.min(ids.length,4)+'">'+ids.slice(0,4).map(function(id,i){return '<button type="button" class="cm-th" data-lb="'+ids.join(',')+'" data-i="'+i+'" data-mine="'+(mine?1:0)+'"><img loading="lazy" decoding="async" src="/api/app/photo?id='+id+'" alt=""></button>'}).join('')+'</div>';
 }
 /* ---------- photos ---------- */
 function drawOut(src,w,h,max,res,rej){var r=Math.min(1,max/Math.max(w,h)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(w*r));cv.height=Math.max(1,Math.round(h*r));cv.getContext('2d').drawImage(src,0,0,cv.width,cv.height);cv.toBlob(function(b){b?res(b):rej(new Error('x'))},'image/jpeg',.82)}
@@ -153,7 +153,7 @@ function profileView(){
   if(S.ptab==='act'){
     h+=(p.acts&&p.acts.length)?p.acts.map(function(a){return card(Object.assign({mine:!!self,who:p.pseudo,kudos:0},a),true)}).join(''):'<p class="muted">'+esc(t('pr_no_act'))+'</p>';
   }else{
-    h+=(p.gallery&&p.gallery.length)?'<div class="pr-gal">'+p.gallery.map(function(id,i){return '<button type="button" class="cm-th" data-lb="'+p.gallery.join(',')+'" data-i="'+i+'" data-mine="'+(self?1:0)+'"><img loading="lazy" src="/api/app/photo?id='+id+'" alt=""></button>'}).join('')+'</div>':'<p class="muted">'+esc(t('pr_no_gal'))+'</p>';
+    h+=(p.gallery&&p.gallery.length)?'<div class="pr-gal">'+p.gallery.map(function(id,i){return '<button type="button" class="cm-th" data-lb="'+p.gallery.join(',')+'" data-i="'+i+'" data-mine="'+(self?1:0)+'"><img loading="lazy" decoding="async" src="/api/app/photo?id='+id+'" alt=""></button>'}).join('')+'</div>':'<p class="muted">'+esc(t('pr_no_gal'))+'</p>';
   }
   if(!self&&p.uid)h+='<p style="text-align:center;margin:18px 0 0"><button type="button" class="linkbtn" data-rp="'+p.uid+'">'+ic('flag',14)+' '+esc(t('pr_report'))+'</button></p>';
   return h;
