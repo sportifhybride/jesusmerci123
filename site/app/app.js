@@ -116,7 +116,7 @@ function bindLang(redraw){[].forEach.call(root.querySelectorAll('[data-lang]'),f
   var keep=readDraft();setLang(b.dataset.lang);draft=keep;redraw()}})}
 function readDraft(){var g=function(id){var e=document.getElementById(id);return e?e.value:undefined};var o={};var p=g('f_prenom');if(p!==undefined){o.prenom=p;o.age=g('f_age');o.poids=g('f_poids');o.taille=g('f_taille');o.bf=g('f_bf');['sexe','objectif','niveau'].forEach(function(n){var el=root.querySelector('[data-ch="'+n+'"] .on');o[n]=n==='objectif'?(root.querySelector('[data-ch="objectif"]').dataset.order||''):(el?el.dataset.v:'')});var pc=document.getElementById('f_parent');o.parent_ok=pc?pc.checked:false}return o}
 
-window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},refresh:function(){if(user&&user.complete)app()},go:function(tb){tab=tb;tool=null;window.scrollTo(0,0);app()}};
+window.HC_APP={t:t,esc:esc,api:api,toast:toast,brand:brand,lang:function(){return lang},user:function(){return user},strava:function(){return strava},setStrava:function(o){Object.assign(strava,o)},reloadUser:function(){return api('app/me').then(function(d){if(d&&d.user)user=d.user}).catch(function(){})},refresh:function(){if(user&&user.complete)app()},go:function(tb){tab=tb;tool=null;window.scrollTo(0,0);app()}};
 /* ---------- application ---------- */
 var TABS=[['home','home','t_home'],['train','train','t_train'],['comm','users','t_comm'],['track','prog','t_track']];
 var TRK=['evo','nutri','sleep'],lastTrk='evo';try{var _lt=localStorage.getItem('hc_trk');if(TRK.indexOf(_lt)>=0)lastTrk=_lt}catch(e){}

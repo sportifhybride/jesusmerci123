@@ -1,8 +1,8 @@
 /* Service worker : garde l'application utilisable hors connexion (fichiers de l'app + dernieres donnees perso consultees, effacees a la deconnexion). */
-const V = 'hybride-app-v28';
+const V = 'hybride-app-v29';
 const API_C = 'hybride-api-v1';
 const API_OK = ['/api/app/me', '/api/app/plan', '/api/app/workouts', '/api/app/programs', '/api/app/nutrition'];
-const SHELL = ['./', 'app.css', 'app.js', 'i18n.js', 'i18n-tools.js', 'i18n-train.js', 'i18n-nutri.js', 'i18n-v5.js', 'i18n-v6.js', 'i18n-v7.js', 'i18n-v8.js', 'saut.js', 'plan.js', 'i18n-v9.js', 'i18n-v10.js', 'community.js', 'tools-math.js', 'ui.js', 'importers.js', 'tools.js', 'train.js', 'nutri.js', 'evo.js', 'remind.js', 'records.js', 'sports.js', 'install.js', 'programs.js', 'guide.js', 'cycle.js', 'fonts/inter-latin-wght-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'fonts/barlow-condensed-latin-800-italic.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const SHELL = ['./', 'app.css', 'app.js', 'i18n.js', 'i18n-tools.js', 'i18n-train.js', 'i18n-nutri.js', 'i18n-v5.js', 'i18n-v6.js', 'i18n-v7.js', 'i18n-v8.js', 'saut.js', 'plan.js', 'i18n-v9.js', 'i18n-v10.js','i18n-v11.js', 'community.js', 'tools-math.js', 'ui.js', 'importers.js', 'tools.js', 'train.js', 'nutri.js', 'evo.js', 'remind.js', 'records.js', 'sports.js', 'install.js', 'programs.js', 'guide.js', 'cycle.js', 'fonts/inter-latin-wght-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'fonts/barlow-condensed-latin-800-italic.woff2', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V && k !== API_C).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

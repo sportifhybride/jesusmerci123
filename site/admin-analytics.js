@@ -190,9 +190,21 @@
       +card('Rétention par semaine d’inscription',cohorts(d.users,d.opens))
       +'<div class="dgrid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">'+card('Objectifs',donut(d.obj))+card('Niveaux',donut(d.niv))+card('Âges',donut(d.age,ageOrder))+card('Langues',donut(d.lang))+'</div>'
   }
+  function reports(){
+    var box=document.getElementById('anRep');if(!box)return;
+    H.call('/api/admin/reports',{}).then(function(d){
+      var r=d.reports||[];
+      box.innerHTML='<div class="card"><h3>Signalements communauté ('+r.length+')</h3>'+(r.length?'<div class="adm"><table class="orders-table" style="width:100%"><thead><tr><th>Date</th><th>Type</th><th>Cible</th><th>Signalé par</th><th></th></tr></thead><tbody>'+r.map(function(x){
+        return '<tr><td>'+esc(String(x.created_at).slice(0,16))+'</td><td>'+esc(x.kind)+'</td><td>'+esc(x.target||'?')+' #'+x.target_id+'</td><td>'+esc(x.reporter||'?')+'</td><td>'+(x.kind==='photo'?'<button class="btn alt sm" data-rv="'+x.target_id+'" type="button">Voir</button> <button class="btn sm" data-rd="'+x.id+'" data-ph="'+x.target_id+'" type="button">Supprimer la photo</button> ':'')+'<button class="btn alt sm" data-ri="'+x.id+'" type="button">Ignorer</button></td></tr>'}).join('')+'</tbody></table></div><div id="anPhoto"></div>':'<p class="muted">Aucun signalement en attente.</p>')+'</div>';
+      box.onclick=function(e){var b=e.target.closest('button');if(!b)return;
+        if(b.dataset.ri)H.call('/api/admin/reports',{action:'done',id:b.dataset.ri}).then(reports);
+        if(b.dataset.rd)H.call('/api/admin/reports',{action:'del-photo',id:b.dataset.rd,photo:b.dataset.ph}).then(reports);
+        if(b.dataset.rv)H.blob('/api/admin/reports',{action:'photo',photo:b.dataset.rv}).then(function(u){var p=document.getElementById('anPhoto');p.innerHTML='<img alt="" style="max-width:320px;border-radius:12px;margin-top:10px" src="'+u+'">'})};
+    }).catch(function(){})
+  }
   H.draw=function(){
     var box=document.getElementById('anBox');if(!box)return;
-    H.call('/api/admin/analytics').then(function(d){box.innerHTML=build(d)}).catch(function(e){box.innerHTML='<p class="muted">Erreur : '+esc(e.message)+'</p>'})
+    reports();H.call('/api/admin/analytics').then(function(d){box.innerHTML='<div id="anRep"></div>'+build(d);reports()}).catch(function(e){box.innerHTML='<p class="muted">Erreur : '+esc(e.message)+'</p>'})
   };
   var bt=document.getElementById('anRefresh');if(bt)bt.onclick=function(){H.draw()}
 })();

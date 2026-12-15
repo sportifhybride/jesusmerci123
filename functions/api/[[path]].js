@@ -777,11 +777,16 @@ async function postReview(request, env) {
 
 /* ---------- base : creation automatique des tables manquantes (sans effet si elles existent deja) ---------- */
 /* ALTER : executes un par un (un doublon ne doit pas annuler le reste du schema) */
-const ALTERS = ["ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT", "ALTER TABLE orders ADD COLUMN app_user_id INTEGER", "ALTER TABLE promo_codes ADD COLUMN referrer_user INTEGER", "ALTER TABLE orders ADD COLUMN lang TEXT", "ALTER TABLE app_workouts ADD COLUMN vis TEXT"];
+const ALTERS = ["ALTER TABLE app_social ADD COLUMN acct TEXT", "ALTER TABLE app_social ADD COLUMN hidef INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN months INTEGER", "ALTER TABLE app_codes ADD COLUMN expires_at TEXT", "ALTER TABLE app_codes ADD COLUMN email TEXT", "ALTER TABLE app_codes ADD COLUMN warn7 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_codes ADD COLUMN warn1 INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN motiv TEXT", "ALTER TABLE app_reminders ADD COLUMN motiv_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN pending TEXT", "ALTER TABLE app_reminders ADD COLUMN water TEXT", "ALTER TABLE app_reminders ADD COLUMN water_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep TEXT", "ALTER TABLE app_reminders ADD COLUMN sleep_sent TEXT", "ALTER TABLE app_reminders ADD COLUMN weekly INTEGER NOT NULL DEFAULT 0", "ALTER TABLE app_reminders ADD COLUMN weekly_sent TEXT", "ALTER TABLE orders ADD COLUMN niveau TEXT", "ALTER TABLE app_codes ADD COLUMN order_id INTEGER", "ALTER TABLE orders ADD COLUMN notes TEXT", "ALTER TABLE orders ADD COLUMN promo_code TEXT", "ALTER TABLE orders ADD COLUMN discount_eur REAL NOT NULL DEFAULT 0", "ALTER TABLE orders ADD COLUMN prix_base REAL", "ALTER TABLE app_plan ADD COLUMN idle_sent TEXT", "ALTER TABLE orders ADD COLUMN app_user_id INTEGER", "ALTER TABLE promo_codes ADD COLUMN referrer_user INTEGER", "ALTER TABLE orders ADD COLUMN lang TEXT", "ALTER TABLE app_workouts ADD COLUMN vis TEXT"];
 const SCHEMA = [
   "CREATE TABLE IF NOT EXISTS app_social (user_id INTEGER PRIMARY KEY, vis TEXT, pseudo TEXT, updated_at TEXT)",
   "CREATE UNIQUE INDEX IF NOT EXISTS idx_social_pseudo ON app_social(pseudo COLLATE NOCASE)",
   "CREATE TABLE IF NOT EXISTS app_friends (user_id INTEGER NOT NULL, friend_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (user_id, friend_id))",
+  "CREATE TABLE IF NOT EXISTS app_profile (user_id INTEGER PRIMARY KEY, bio TEXT, city TEXT, sports TEXT, show TEXT, updated_at TEXT)",
+  "CREATE TABLE IF NOT EXISTS app_photos (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, workout_id INTEGER, kind TEXT NOT NULL, r2_key TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+  "CREATE INDEX IF NOT EXISTS idx_photos_w ON app_photos (workout_id)",
+  "CREATE INDEX IF NOT EXISTS idx_photos_u ON app_photos (user_id, kind)",
+  "CREATE TABLE IF NOT EXISTS app_reports (id INTEGER PRIMARY KEY AUTOINCREMENT, reporter_id INTEGER NOT NULL, kind TEXT NOT NULL, target_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), done INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS app_kudos (workout_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY (workout_id, user_id))",
   "CREATE TABLE IF NOT EXISTS promo_tries (id INTEGER PRIMARY KEY AUTOINCREMENT, ip TEXT NOT NULL, at TEXT NOT NULL DEFAULT (datetime('now')))",
   "CREATE TABLE IF NOT EXISTS promo_codes (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL UNIQUE, percent REAL NOT NULL, starts_at TEXT, expires_at TEXT, max_uses INTEGER, active INTEGER NOT NULL DEFAULT 1, note TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
@@ -1669,32 +1674,41 @@ async function stravaToken(env, row) {
 const VIS = ['private', 'friends', 'public'];
 const visCap = (u, v) => (u && u.age && u.age < 16 && v === 'public' ? 'friends' : v);
 const PSEUDO_RE = /^[A-Za-z0-9_.-]{3,20}$/;
-async function socialRow(env, uid) { return await env.DB.prepare('SELECT vis, pseudo FROM app_social WHERE user_id = ?').bind(uid).first(); }
+async function socialRow(env, uid) { return await env.DB.prepare('SELECT vis, pseudo, acct, hidef FROM app_social WHERE user_id = ?').bind(uid).first(); }
+const isMinor = (age) => !!(age && age < 18);
+const acctOf = (sr, age) => (isMinor(age) ? 'private' : (sr && sr.acct === 'private' ? 'private' : 'public'));
+/* visibilité effective d'une séance (alias w = app_workouts, s = app_social) : un compte privé n'a jamais de séance « tout le monde » */
+const EFF = "(CASE WHEN COALESCE(s.acct, 'public') = 'private' AND COALESCE(w.vis, s.vis) = 'public' THEN 'friends' ELSE COALESCE(w.vis, s.vis) END)";
+const FOLLOWS = "EXISTS (SELECT 1 FROM app_friends f WHERE f.status = 'accepted' AND f.user_id = ?1 AND f.friend_id = w.user_id)";
+async function followState(env, a, b) {
+  if (a === b) return 'self';
+  const r = await env.DB.prepare('SELECT status FROM app_friends WHERE user_id = ? AND friend_id = ?').bind(a, b).first();
+  return r ? (r.status === 'accepted' ? 'following' : 'requested') : 'none';
+}
 async function communityMe(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const me = await socialRow(env, u.id);
   const { results } = await env.DB.prepare(
-    `SELECT f.user_id AS a, f.friend_id AS b, f.status, sa.pseudo AS pa, ua.prenom AS na, sb.pseudo AS pb, ub.prenom AS nb
-     FROM app_friends f LEFT JOIN app_social sa ON sa.user_id = f.user_id LEFT JOIN app_users ua ON ua.id = f.user_id
-     LEFT JOIN app_social sb ON sb.user_id = f.friend_id LEFT JOIN app_users ub ON ub.id = f.friend_id
-     WHERE f.user_id = ? OR f.friend_id = ? LIMIT 300`).bind(u.id, u.id).all();
-  const friends = [], incoming = [], outgoing = [];
+    `SELECT f.user_id AS a, f.friend_id AS b, f.status, sa.pseudo AS pa, sb.pseudo AS pb
+     FROM app_friends f LEFT JOIN app_social sa ON sa.user_id = f.user_id LEFT JOIN app_social sb ON sb.user_id = f.friend_id
+     WHERE f.user_id = ? OR f.friend_id = ? LIMIT 600`).bind(u.id, u.id).all();
+  const followers = [], following = [], incoming = [], outgoing = [];
   for (const r of results) {
-    const mineOut = r.a === u.id, p = mineOut ? (r.pb || r.nb) : (r.pa || r.na);
+    const out = r.a === u.id, p = out ? r.pb : r.pa;
     if (!p) continue;
-    if (r.status === 'accepted') friends.push(p); else if (mineOut) outgoing.push(p); else incoming.push(p);
+    if (r.status === 'accepted') (out ? following : followers).push(p); else (out ? outgoing : incoming).push(p);
   }
-  return json({ answered: !!(me && me.vis), vis: me ? me.vis : null, pseudo: me ? me.pseudo : null, maxPublic: !(u.age && u.age < 16), friends, incoming, outgoing, suggest: (u.prenom || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 14) });
+  return json({ answered: !!(me && me.vis), vis: me ? me.vis : null, pseudo: me ? me.pseudo : null, acct: acctOf(me, u.age), hidef: !!(me && me.hidef), minor: isMinor(u.age), maxPublic: !(u.age && u.age < 16), followers, following, incoming, outgoing, suggest: (u.prenom || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 14) });
 }
 async function communitySettings(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const b = await readBody(request);
-  let vis = VIS.includes(b.vis) ? b.vis : null;
+  const cur = await socialRow(env, u.id);
+  let vis = VIS.includes(b.vis) ? b.vis : (cur && cur.vis);
   if (!vis) throw new HttpError(400, 'Choix invalide.');
   vis = visCap(u, vis);
-  const cur = await socialRow(env, u.id);
   let pseudo = cur ? cur.pseudo : null;
   if (b.pseudo !== undefined && b.pseudo !== null && String(b.pseudo).trim() !== '') {
     const p = String(b.pseudo).trim();
@@ -1704,8 +1718,11 @@ async function communitySettings(request, env) {
     pseudo = p;
   }
   if (vis !== 'private' && !pseudo) throw new HttpError(400, 'Choisis un pseudo pour partager.');
-  await env.DB.prepare("INSERT INTO app_social (user_id, vis, pseudo, updated_at) VALUES (?, ?, ?, datetime('now')) ON CONFLICT(user_id) DO UPDATE SET vis = excluded.vis, pseudo = excluded.pseudo, updated_at = excluded.updated_at").bind(u.id, vis, pseudo).run();
-  return json({ ok: true, vis, pseudo });
+  const acct = isMinor(u.age) ? 'private' : (b.acct === 'private' ? 'private' : b.acct === 'public' ? 'public' : acctOf(cur, u.age));
+  const hidef = b.hidef === undefined ? (cur && cur.hidef ? 1 : 0) : (b.hidef ? 1 : 0);
+  await env.DB.prepare("INSERT INTO app_social (user_id, vis, pseudo, acct, hidef, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(user_id) DO UPDATE SET vis = excluded.vis, pseudo = excluded.pseudo, acct = excluded.acct, hidef = excluded.hidef, updated_at = excluded.updated_at").bind(u.id, vis, pseudo, acct, hidef).run();
+  if (acct === 'public') { /* rien à faire : les demandes en attente restent à accepter ou refuser */ }
+  return json({ ok: true, vis, pseudo, acct, hidef: !!hidef });
 }
 function actSummary(kind, d) {
   const o = {};
@@ -1722,24 +1739,240 @@ async function communityFeed(request, env) {
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const me = await socialRow(env, u.id);
   if (!me || !me.vis) return json({ need_setup: true, items: [] });
-  const url = new URL(request.url), scope = url.searchParams.get('scope') === 'friends' ? 'friends' : 'all';
+  const url = new URL(request.url), scope = ['friends', 'following'].includes(url.searchParams.get('scope')) ? 'following' : 'all';
   const before = parseInt(url.searchParams.get('before') || '0', 10) || 0;
-  const vis = scope === 'friends'
-    ? "(w.user_id = ?1 OR (COALESCE(w.vis, s.vis) IN ('friends','public') AND EXISTS (SELECT 1 FROM app_friends f WHERE f.status = 'accepted' AND ((f.user_id = ?1 AND f.friend_id = w.user_id) OR (f.friend_id = ?1 AND f.user_id = w.user_id)))))"
-    : "(w.user_id = ?1 OR COALESCE(w.vis, s.vis) = 'public' OR (COALESCE(w.vis, s.vis) = 'friends' AND EXISTS (SELECT 1 FROM app_friends f WHERE f.status = 'accepted' AND ((f.user_id = ?1 AND f.friend_id = w.user_id) OR (f.friend_id = ?1 AND f.user_id = w.user_id)))))";
+  const vis = scope === 'following'
+    ? `(w.user_id = ?1 OR (${EFF} IN ('friends','public') AND ${FOLLOWS}))`
+    : `(w.user_id = ?1 OR ${EFF} = 'public' OR (${EFF} = 'friends' AND ${FOLLOWS}))`;
   const { results } = await env.DB.prepare(
-    `SELECT w.id, w.user_id, w.kind, w.day, w.title, w.duration_min, w.srpe, w.data, COALESCE(w.vis, s.vis) AS evis, s.pseudo, uu.prenom,
+    `SELECT w.id, w.user_id, w.kind, w.day, w.title, w.duration_min, w.srpe, w.data, COALESCE(w.vis, s.vis) AS evis, s.pseudo, uu.prenom, (SELECT id FROM app_photos WHERE user_id = w.user_id AND kind = 'avatar' ORDER BY id DESC LIMIT 1) AS av,
        (SELECT COUNT(*) FROM app_kudos k WHERE k.workout_id = w.id) AS kudos,
        (SELECT COUNT(*) FROM app_kudos k WHERE k.workout_id = w.id AND k.user_id = ?1) AS mine_k
      FROM app_workouts w JOIN app_social s ON s.user_id = w.user_id AND s.vis IS NOT NULL JOIN app_users uu ON uu.id = w.user_id
      WHERE w.day >= date('now', '-90 days') AND (?2 = 0 OR w.id < ?2) AND ${vis}
      ORDER BY w.day DESC, w.id DESC LIMIT 31`).bind(u.id, before).all();
   const more = results.length > 30;
-  const items = results.slice(0, 30).map((r) => {
+  const page = results.slice(0, 30);
+  let phs = [];
+  if (page.length) phs = (await env.DB.prepare(`SELECT id, workout_id FROM app_photos WHERE kind = 'act' AND workout_id IN (${page.map(() => '?').join(',')}) ORDER BY id`).bind(...page.map((r) => r.id)).all()).results;
+  const items = page.map((r) => {
     let d = {}; try { d = JSON.parse(r.data); } catch (e) { /* ignore */ }
-    return { id: r.id, who: r.pseudo || r.prenom || '?', mine: r.user_id === u.id, vis: r.evis, kind: r.kind, day: r.day, title: r.title || '', min: r.duration_min, effort: r.srpe, d: actSummary(r.kind, d), kudos: r.kudos, liked: !!r.mine_k };
+    return { av: r.av || null, photos: phs.filter((p) => p.workout_id === r.id).map((p) => p.id), id: r.id, who: r.pseudo || r.prenom || '?', mine: r.user_id === u.id, vis: r.evis, kind: r.kind, day: r.day, title: r.title || '', min: r.duration_min, effort: r.srpe, d: actSummary(r.kind, d), kudos: r.kudos, liked: !!r.mine_k };
   });
   return json({ items, more, last: items.length ? items[items.length - 1].id : 0 });
+}
+
+/* ===== Profil communauté + photos ===== */
+const SHOW_KEYS = ['prenom', 'city', 'sports', 'sexe', 'age', 'poids', 'taille', 'bio'];
+const SHOW_DEFAULT = { prenom: false, city: false, sports: true, sexe: false, age: false, poids: false, taille: false, bio: true };
+const PHOTO_MAX = 2.6 * 1024 * 1024;
+const PHOTO_PER_ACT = 4;
+function parseJ(t, d) { try { const v = JSON.parse(t); return v && typeof v === 'object' ? v : d; } catch (e) { return d; } }
+function imgKind(buf) {
+  const b = new Uint8Array(buf.slice(0, 12));
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+async function profileData(env, uid) {
+  const p = await env.DB.prepare('SELECT bio, city, sports, show FROM app_profile WHERE user_id = ?').bind(uid).first();
+  const sh = Object.assign({}, SHOW_DEFAULT, p ? parseJ(p.show, {}) : {});
+  const av = await env.DB.prepare("SELECT id FROM app_photos WHERE user_id = ? AND kind = 'avatar' ORDER BY id DESC LIMIT 1").bind(uid).first();
+  return { bio: p ? p.bio || '' : '', city: p ? p.city || '' : '', sports: p ? parseJ(p.sports, []) : [], show: sh, avatar: av ? av.id : null };
+}
+async function pseudoList(env, sql, id) {
+  return (await env.DB.prepare(sql).bind(id).all()).results.map((r) => r.p).filter(Boolean);
+}
+const FOLLOWERS_SQL = "SELECT s.pseudo AS p FROM app_friends f JOIN app_social s ON s.user_id = f.user_id WHERE f.friend_id = ? AND f.status = 'accepted' AND s.vis IS NOT NULL ORDER BY f.created_at DESC LIMIT 200";
+const FOLLOWING_SQL = "SELECT s.pseudo AS p FROM app_friends f JOIN app_social s ON s.user_id = f.friend_id WHERE f.user_id = ? AND f.status = 'accepted' AND s.vis IS NOT NULL ORDER BY f.created_at DESC LIMIT 200";
+async function counts(env, tid) {
+  const a = await env.DB.prepare("SELECT COUNT(*) AS n FROM app_friends WHERE friend_id = ? AND status = 'accepted'").bind(tid).first();
+  const b = await env.DB.prepare("SELECT COUNT(*) AS n FROM app_friends WHERE user_id = ? AND status = 'accepted'").bind(tid).first();
+  return { followers: a ? a.n : 0, following: b ? b.n : 0 };
+}
+const visFor = (lvl) => lvl === 'self' ? "1=1" : lvl === 'follower' ? `${EFF} IN ('friends','public')` : `${EFF} = 'public'`;
+async function profileStats(env, tid, lvl) {
+  const r = await env.DB.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN w.kind = 'run' THEN json_extract(w.data, '$.dist_m') ELSE 0 END), 0) AS m FROM app_workouts w LEFT JOIN app_social s ON s.user_id = w.user_id WHERE w.user_id = ? AND w.day >= date('now', '-30 days') AND ${visFor(lvl)}`).bind(tid).first();
+  return { n30: r ? r.n : 0, km30: Math.round((r ? r.m : 0) / 100) / 10 };
+}
+async function profileFeed(env, tid, lvl) {
+  const { results } = await env.DB.prepare(`SELECT w.id, w.kind, w.day, w.title, w.duration_min, w.srpe, w.data, COALESCE(w.vis, s.vis) AS evis FROM app_workouts w LEFT JOIN app_social s ON s.user_id = w.user_id WHERE w.user_id = ? AND w.day >= date('now', '-90 days') AND ${visFor(lvl)} ORDER BY w.day DESC, w.id DESC LIMIT 12`).bind(tid).all();
+  const ids = results.map((r) => r.id);
+  let ph = [];
+  if (ids.length) ph = (await env.DB.prepare(`SELECT id, workout_id FROM app_photos WHERE kind = 'act' AND workout_id IN (${ids.map(() => '?').join(',')}) ORDER BY id`).bind(...ids).all()).results;
+  const gal = (await env.DB.prepare(`SELECT p.id FROM app_photos p JOIN app_workouts w ON w.id = p.workout_id LEFT JOIN app_social s ON s.user_id = w.user_id WHERE p.kind = 'act' AND p.user_id = ? AND ${visFor(lvl)} ORDER BY p.id DESC LIMIT 24`).bind(tid).all()).results.map((r) => r.id);
+  const acts = results.map((r) => ({ id: r.id, kind: r.kind, day: r.day, title: r.title || '', min: r.duration_min, vis: r.evis, d: actSummary(r.kind, parseJ(r.data, {})), photos: ph.filter((p) => p.workout_id === r.id).map((p) => p.id) }));
+  return { acts, gallery: gal };
+}
+async function communityProfile(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const me = await socialRow(env, u.id);
+  const want = (new URL(request.url).searchParams.get('pseudo') || '').trim();
+  let tid = u.id;
+  if (want) {
+    if (!me || !me.vis) throw new HttpError(403, 'Choisis d’abord ta confidentialité dans Communauté.');
+    if (!PSEUDO_RE.test(want)) throw new HttpError(404, 'Profil introuvable.');
+    const o = await env.DB.prepare('SELECT user_id FROM app_social WHERE pseudo = ? COLLATE NOCASE AND vis IS NOT NULL AND vis != \'private\'').bind(want).first();
+    if (!o) throw new HttpError(404, 'Profil introuvable.');
+    tid = o.user_id;
+  }
+  const state = await followState(env, u.id, tid), self = state === 'self';
+  const ts = self ? me : await socialRow(env, tid);
+  const tu = self ? u : await env.DB.prepare('SELECT id, prenom, age, sexe, poids, taille FROM app_users WHERE id = ?').bind(tid).first();
+  if (!tu) throw new HttpError(404, 'Profil introuvable.');
+  const pd = await profileData(env, tid), cn = await counts(env, tid);
+  const acct = acctOf(ts, tu.age), minor = isMinor(tu.age);
+  const base = { pseudo: ts ? ts.pseudo : null, state, acct, vis: ts ? ts.vis : null, uid: self ? undefined : tid };
+  if (self) {
+    return json(Object.assign(base, { self: true, minor, hidef: !!(ts && ts.hidef), counts: cn, edit: { prenom: tu.prenom || '', sexe: tu.sexe || '', age: tu.age || null, poids: tu.poids || null, taille: tu.taille || null, bio: pd.bio, city: pd.city, sports: pd.sports, show: pd.show, avatar: pd.avatar }, stats: await profileStats(env, tid, 'self') }, await profileFeed(env, tid, 'self')));
+  }
+  const follower = state === 'following';
+  const sh = pd.show, o = Object.assign(base, { fields: {}, counts: { followers: cn.followers } });
+  if (sh.bio && pd.bio) o.fields.bio = pd.bio;
+  if (pd.avatar && (follower || !minor)) o.avatar = pd.avatar;
+  if (acct === 'private' && !follower) { o.locked = true; return json(o); }
+  if (sh.sports && pd.sports.length) o.fields.sports = pd.sports;
+  if (sh.sexe && tu.sexe) o.fields.sexe = tu.sexe;
+  if (sh.prenom && tu.prenom) o.fields.prenom = tu.prenom;
+  if (follower || !minor) {
+    if (sh.city && pd.city) o.fields.city = pd.city;
+    if (sh.age && tu.age) o.fields.age = tu.age;
+    if (sh.poids && tu.poids) o.fields.poids = tu.poids;
+    if (sh.taille && tu.taille) o.fields.taille = tu.taille;
+  }
+  o.locked = false;
+  o.followers = await pseudoList(env, FOLLOWERS_SQL, tid);
+  if (!(ts && ts.hidef)) { o.counts.following = cn.following; o.following = await pseudoList(env, FOLLOWING_SQL, tid); } else o.followingHidden = true;
+  o.stats = await profileStats(env, tid, follower ? 'follower' : 'public');
+  return json(Object.assign(o, await profileFeed(env, tid, follower ? 'follower' : 'public')));
+}
+async function communitySearch(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const q = (new URL(request.url).searchParams.get('q') || '').trim().replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 20);
+  if (q.length < 2) return json({ users: [] });
+  const { results } = await env.DB.prepare("SELECT s.pseudo, s.acct FROM app_social s JOIN app_users uu ON uu.id = s.user_id WHERE s.pseudo LIKE ? ESCAPE '\\' COLLATE NOCASE AND s.vis IS NOT NULL AND s.vis != 'private' AND s.user_id != ? AND (uu.age IS NULL OR uu.age >= 18) ORDER BY s.pseudo LIMIT 10").bind(q.replace(/[%_\\]/g, '\\$&') + '%', u.id).all();
+  return json({ users: results.map((r) => ({ pseudo: r.pseudo, priv: r.acct === 'private' })) });
+}
+async function communityProfileSave(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const minor = isMinor(u.age);
+  const bio = String(b.bio == null ? '' : b.bio).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, 160);
+  const city = minor ? '' : clean(b.city, 40);
+  const sports = [];
+  for (const x of (Array.isArray(b.sports) ? b.sports : [])) { const k = String(x).toLowerCase(); if (/^[a-z0-9-]{2,24}$/.test(k) && !sports.includes(k) && sports.length < 3) sports.push(k); }
+  const show = {};
+  for (const k of SHOW_KEYS) show[k] = !!(b.show && b.show[k]);
+  if (minor) show.city = false;
+  const sexe = ['h', 'f', 'x'].includes(b.sexe) ? b.sexe : (u.sexe || null);
+  const num = (v, lo, hi, old) => { if (v === null || v === '' || v === undefined) return old; const n = Number(v); return Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n * 10) / 10 : old; };
+  const age = num(b.age, 10, 99, u.age), poids = num(b.poids, 20, 300, u.poids), taille = num(b.taille, 100, 250, u.taille);
+  const prenom = clean(b.prenom, 30) || u.prenom;
+  await env.DB.prepare("UPDATE app_users SET prenom = ?, sexe = ?, age = ?, poids = ?, taille = ?, updated_at = datetime('now') WHERE id = ?").bind(prenom, sexe, age, poids, taille, u.id).run();
+  await env.DB.prepare("INSERT INTO app_profile (user_id, bio, city, sports, show, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now')) ON CONFLICT(user_id) DO UPDATE SET bio = excluded.bio, city = excluded.city, sports = excluded.sports, show = excluded.show, updated_at = excluded.updated_at").bind(u.id, bio, city, JSON.stringify(sports), JSON.stringify(show)).run();
+  return json({ ok: true });
+}
+async function canSeePhoto(env, viewer, ph) {
+  if (viewer.id === ph.user_id) return true;
+  const me = await socialRow(env, viewer.id);
+  if (!me || !me.vis) return false;
+  const ts = await socialRow(env, ph.user_id);
+  if (!ts || !ts.vis || ts.vis === 'private') return false;
+  const follower = (await followState(env, viewer.id, ph.user_id)) === 'following';
+  if (ph.kind === 'avatar') {
+    const o = await env.DB.prepare('SELECT age FROM app_users WHERE id = ?').bind(ph.user_id).first();
+    return follower || !isMinor(o && o.age);
+  }
+  const w = await env.DB.prepare('SELECT vis FROM app_workouts WHERE id = ?').bind(ph.workout_id).first();
+  if (!w) return false;
+  const o = await env.DB.prepare('SELECT age FROM app_users WHERE id = ?').bind(ph.user_id).first();
+  let ev = w.vis || ts.vis;
+  if (acctOf(ts, o && o.age) === 'private' && ev === 'public') ev = 'friends';
+  if (ev === 'private') return false;
+  return ev === 'public' ? true : follower;
+}
+async function appPhotoGet(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  if (!env.FILES) throw new HttpError(503, 'Stockage indisponible.');
+  const id = parseInt(new URL(request.url).searchParams.get('id') || '0', 10) || 0;
+  const ph = await env.DB.prepare('SELECT id, user_id, workout_id, kind, r2_key, mime FROM app_photos WHERE id = ?').bind(id).first();
+  if (!ph || !(await canSeePhoto(env, u, ph))) throw new HttpError(404, 'Photo introuvable.');
+  const obj = await env.FILES.get(ph.r2_key);
+  if (!obj) throw new HttpError(404, 'Photo introuvable.');
+  return new Response(obj.body, { headers: { 'content-type': ph.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" } });
+}
+async function appPhotoUpload(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  if (!env.FILES) throw new HttpError(503, 'Stockage indisponible.');
+  const url = new URL(request.url), wid = parseInt(url.searchParams.get('workout') || '0', 10) || 0, avatar = url.searchParams.get('avatar') === '1';
+  const len = parseInt(request.headers.get('content-length') || '0', 10);
+  if (!len || len > PHOTO_MAX) throw new HttpError(413, 'Photo trop lourde.');
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength > PHOTO_MAX) throw new HttpError(413, 'Photo trop lourde.');
+  const mime = imgKind(buf);
+  if (!mime) throw new HttpError(400, 'Format non pris en charge (JPEG, PNG ou WebP).');
+  const tot = await env.DB.prepare('SELECT COUNT(*) AS n FROM app_photos WHERE user_id = ?').bind(u.id).first();
+  if ((tot?.n || 0) >= 300) throw new HttpError(400, 'Limite de photos atteinte.');
+  if (!avatar) {
+    const w = await env.DB.prepare('SELECT id FROM app_workouts WHERE id = ? AND user_id = ?').bind(wid, u.id).first();
+    if (!w) throw new HttpError(404, 'Séance introuvable.');
+    const c = await env.DB.prepare("SELECT COUNT(*) AS n FROM app_photos WHERE workout_id = ? AND kind = 'act'").bind(wid).first();
+    if ((c?.n || 0) >= PHOTO_PER_ACT) throw new HttpError(400, 'Maximum ' + PHOTO_PER_ACT + ' photos par séance.');
+  }
+  const key = 'photos/' + u.id + '/' + hex(crypto.getRandomValues(new Uint8Array(12)));
+  await env.FILES.put(key, buf, { httpMetadata: { contentType: mime } });
+  if (avatar) {
+    const old = (await env.DB.prepare("SELECT id, r2_key FROM app_photos WHERE user_id = ? AND kind = 'avatar'").bind(u.id).all()).results;
+    for (const o of old) { try { await env.FILES.delete(o.r2_key); } catch (e) { /* ignore */ } }
+    await env.DB.prepare("DELETE FROM app_photos WHERE user_id = ? AND kind = 'avatar'").bind(u.id).run();
+  }
+  const r = await env.DB.prepare('INSERT INTO app_photos (user_id, workout_id, kind, r2_key, mime, size) VALUES (?, ?, ?, ?, ?, ?)').bind(u.id, avatar ? null : wid, avatar ? 'avatar' : 'act', key, mime, buf.byteLength).run();
+  return json({ ok: true, id: r.meta.last_row_id });
+}
+async function appPhotoDel(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request);
+  const ph = await env.DB.prepare('SELECT id, r2_key FROM app_photos WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).first();
+  if (ph) { try { await env.FILES.delete(ph.r2_key); } catch (e) { /* ignore */ } await env.DB.prepare('DELETE FROM app_photos WHERE id = ?').bind(ph.id).run(); }
+  return json({ ok: true });
+}
+async function communityReport(request, env) {
+  const u = await appUser(request, env);
+  if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
+  const b = await readBody(request), kind = ['photo', 'profile', 'activity'].includes(b.kind) ? b.kind : null, id = parseInt(b.id, 10) || 0;
+  if (!kind || !id) throw new HttpError(400, 'Signalement invalide.');
+  const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM app_reports WHERE reporter_id = ? AND created_at >= datetime('now','-1 day')").bind(u.id).first();
+  if ((n?.n || 0) >= 20) throw new HttpError(429, 'Trop de signalements aujourd’hui.');
+  await env.DB.prepare('INSERT INTO app_reports (reporter_id, kind, target_id) VALUES (?, ?, ?)').bind(u.id, kind, id).run();
+  return json({ ok: true });
+}
+async function adminReports(request, env) {
+  const b = await readBody(request);
+  await checkAdmin(env, b.key);
+  if (b.action === 'done') { await env.DB.prepare('UPDATE app_reports SET done = 1 WHERE id = ?').bind(parseInt(b.id, 10) || 0).run(); return json({ ok: true }); }
+  if (b.action === 'del-photo') {
+    const ph = await env.DB.prepare('SELECT id, r2_key FROM app_photos WHERE id = ?').bind(parseInt(b.photo, 10) || 0).first();
+    if (ph) { try { await env.FILES.delete(ph.r2_key); } catch (e) { /* ignore */ } await env.DB.prepare('DELETE FROM app_photos WHERE id = ?').bind(ph.id).run(); }
+    if (b.id) await env.DB.prepare('UPDATE app_reports SET done = 1 WHERE id = ?').bind(parseInt(b.id, 10) || 0).run();
+    return json({ ok: true });
+  }
+  if (b.action === 'photo') {
+    const ph = await env.DB.prepare('SELECT r2_key, mime FROM app_photos WHERE id = ?').bind(parseInt(b.photo, 10) || 0).first();
+    const obj = ph ? await env.FILES.get(ph.r2_key) : null;
+    if (!obj) throw new HttpError(404, 'Photo introuvable.');
+    return new Response(obj.body, { headers: { 'content-type': ph.mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+  }
+  const { results } = await env.DB.prepare(`SELECT r.id, r.kind, r.target_id, r.created_at, rs.pseudo AS reporter,
+      (SELECT pseudo FROM app_social WHERE user_id = CASE r.kind WHEN 'photo' THEN (SELECT user_id FROM app_photos WHERE id = r.target_id) WHEN 'activity' THEN (SELECT user_id FROM app_workouts WHERE id = r.target_id) ELSE r.target_id END) AS target
+     FROM app_reports r LEFT JOIN app_social rs ON rs.user_id = r.reporter_id WHERE r.done = 0 ORDER BY r.id DESC LIMIT 100`).all();
+  return json({ reports: results });
 }
 async function communityFriend(request, env) {
   const u = await appUser(request, env);
@@ -1748,34 +1981,37 @@ async function communityFriend(request, env) {
   if (!me || !me.pseudo) throw new HttpError(400, 'Choisis d’abord ton pseudo.');
   const b = await readBody(request), action = String(b.action || ''), p = String(b.pseudo || '').trim();
   if (!PSEUDO_RE.test(p)) throw new HttpError(400, 'Pseudo invalide.');
-  const other = await env.DB.prepare('SELECT user_id FROM app_social WHERE pseudo = ? COLLATE NOCASE').bind(p).first();
-  if (!other || other.user_id === u.id) throw new HttpError(404, 'Pseudo introuvable.');
+  const other = await env.DB.prepare('SELECT s.user_id, s.vis, s.acct, uu.age FROM app_social s JOIN app_users uu ON uu.id = s.user_id WHERE s.pseudo = ? COLLATE NOCASE').bind(p).first();
+  if (!other || other.user_id === u.id || (!other.vis)) throw new HttpError(404, 'Pseudo introuvable.');
   const o = other.user_id;
-  const rel = await env.DB.prepare('SELECT user_id, friend_id, status FROM app_friends WHERE (user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1)').bind(u.id, o).first();
-  if (action === 'add') {
-    if (rel) {
-      if (rel.status === 'pending' && rel.user_id === o) await env.DB.prepare("UPDATE app_friends SET status = 'accepted' WHERE user_id = ? AND friend_id = ?").bind(o, u.id).run();
-      return json({ ok: true });
-    }
-    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM app_friends WHERE user_id = ? AND status = 'pending'").bind(u.id).first();
-    if ((n?.n || 0) >= 30) throw new HttpError(429, 'Trop de demandes en attente.');
-    await env.DB.prepare('INSERT INTO app_friends (user_id, friend_id, status) VALUES (?, ?, ?)').bind(u.id, o, 'pending').run();
-  } else if (action === 'accept') {
-    if (!rel || rel.status !== 'pending' || rel.friend_id !== u.id) throw new HttpError(404, 'Demande introuvable.');
-    await env.DB.prepare("UPDATE app_friends SET status = 'accepted' WHERE user_id = ? AND friend_id = ?").bind(o, u.id).run();
-  } else if (action === 'decline' || action === 'remove' || action === 'cancel') {
-    if (rel) await env.DB.prepare('DELETE FROM app_friends WHERE (user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1)').bind(u.id, o).run();
-  } else throw new HttpError(400, 'Action invalide.');
+  if (action === 'follow' || action === 'add') {
+    if (other.vis === 'private') throw new HttpError(404, 'Pseudo introuvable.');
+    const rel = await env.DB.prepare('SELECT status FROM app_friends WHERE user_id = ? AND friend_id = ?').bind(u.id, o).first();
+    if (rel) return json({ ok: true, state: rel.status === 'accepted' ? 'following' : 'requested' });
+    const cnt = await env.DB.prepare("SELECT SUM(status = 'pending') AS pe, COUNT(*) AS n FROM app_friends WHERE user_id = ?").bind(u.id).first();
+    if ((cnt?.pe || 0) >= 30) throw new HttpError(429, 'Trop de demandes en attente.');
+    if ((cnt?.n || 0) >= 500) throw new HttpError(429, 'Tu suis déjà beaucoup de monde.');
+    const st = acctOf(other, other.age) === 'private' ? 'pending' : 'accepted';
+    await env.DB.prepare('INSERT INTO app_friends (user_id, friend_id, status) VALUES (?, ?, ?)').bind(u.id, o, st).run();
+    return json({ ok: true, state: st === 'accepted' ? 'following' : 'requested' });
+  }
+  if (action === 'unfollow' || action === 'cancel') await env.DB.prepare('DELETE FROM app_friends WHERE user_id = ? AND friend_id = ?').bind(u.id, o).run();
+  else if (action === 'accept') {
+    const r = await env.DB.prepare("UPDATE app_friends SET status = 'accepted' WHERE user_id = ? AND friend_id = ? AND status = 'pending'").bind(o, u.id).run();
+    if (!r.meta.changes) throw new HttpError(404, 'Demande introuvable.');
+  } else if (action === 'decline') await env.DB.prepare("DELETE FROM app_friends WHERE user_id = ? AND friend_id = ? AND status = 'pending'").bind(o, u.id).run();
+  else if (action === 'remove') await env.DB.prepare('DELETE FROM app_friends WHERE user_id = ? AND friend_id = ?').bind(o, u.id).run();
+  else throw new HttpError(400, 'Action invalide.');
   return json({ ok: true });
 }
 async function communityKudos(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const b = await readBody(request), id = parseInt(b.id, 10) || 0;
-  const w = await env.DB.prepare('SELECT w.user_id, COALESCE(w.vis, s.vis) AS evis FROM app_workouts w JOIN app_social s ON s.user_id = w.user_id WHERE w.id = ?').bind(id).first();
+  const w = await env.DB.prepare(`SELECT w.user_id, ${EFF} AS evis FROM app_workouts w JOIN app_social s ON s.user_id = w.user_id WHERE w.id = ?`).bind(id).first();
   if (!w || w.user_id === u.id) throw new HttpError(404, 'Séance introuvable.');
   let ok = w.evis === 'public';
-  if (!ok && w.evis === 'friends') ok = !!(await env.DB.prepare("SELECT 1 AS x FROM app_friends WHERE status = 'accepted' AND ((user_id = ?1 AND friend_id = ?2) OR (user_id = ?2 AND friend_id = ?1))").bind(u.id, w.user_id).first());
+  if (!ok && w.evis === 'friends') ok = !!(await env.DB.prepare("SELECT 1 AS x FROM app_friends WHERE status = 'accepted' AND user_id = ? AND friend_id = ?").bind(u.id, w.user_id).first());
   if (!ok) throw new HttpError(404, 'Séance introuvable.');
   const ex = await env.DB.prepare('SELECT 1 AS x FROM app_kudos WHERE workout_id = ? AND user_id = ?').bind(id, u.id).first();
   if (ex) await env.DB.prepare('DELETE FROM app_kudos WHERE workout_id = ? AND user_id = ?').bind(id, u.id).run();
@@ -1910,7 +2146,8 @@ async function appWorkouts(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const { results } = await env.DB.prepare('SELECT id, kind, day, title, duration_min, srpe, data FROM app_workouts WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 400').bind(u.id).all();
-  const out = results.map((r) => { let d = {}; try { d = JSON.parse(r.data); } catch (e) { /* ignore */ } return { id: r.id, kind: r.kind, day: r.day, title: r.title, duration_min: r.duration_min, srpe: r.srpe, data: d }; });
+  const ph = (await env.DB.prepare("SELECT id, workout_id FROM app_photos WHERE user_id = ? AND kind = 'act' ORDER BY id").bind(u.id).all()).results;
+  const out = results.map((r) => { let d = {}; try { d = JSON.parse(r.data); } catch (e) { /* ignore */ } return { id: r.id, kind: r.kind, day: r.day, title: r.title, duration_min: r.duration_min, srpe: r.srpe, data: d, photos: ph.filter((p) => p.workout_id === r.id).map((p) => p.id) }; });
   return json({ workouts: out });
 }
 async function appWorkoutAdd(request, env) {
@@ -1953,7 +2190,11 @@ async function appWorkoutDel(request, env) {
   const u = await appUser(request, env);
   if (!u) throw new HttpError(401, 'Connecte-toi avec ton code.');
   const b = await readBody(request);
-  await env.DB.prepare('DELETE FROM app_workouts WHERE id = ? AND user_id = ?').bind(parseInt(b.id, 10) || 0, u.id).run();
+  const wid = parseInt(b.id, 10) || 0;
+  const wph = (await env.DB.prepare('SELECT p.id, p.r2_key FROM app_photos p JOIN app_workouts w ON w.id = p.workout_id WHERE p.workout_id = ? AND w.user_id = ?').bind(wid, u.id).all()).results;
+  for (const p of wph) { try { await env.FILES.delete(p.r2_key); } catch (e) { /* ignore */ } }
+  if (wph.length) await env.DB.prepare('DELETE FROM app_photos WHERE workout_id = ? AND user_id = ?').bind(wid, u.id).run();
+  await env.DB.prepare('DELETE FROM app_workouts WHERE id = ? AND user_id = ?').bind(wid, u.id).run();
   return json({ ok: true });
 }
 async function adminAppCodes(request, env) {
@@ -2294,6 +2535,9 @@ export async function onRequest(context) {
     if (method === 'GET' && path === '/app/me') return await appMe(request, env);
     if (method === 'GET' && path === '/app/community/me') return await communityMe(request, env);
     if (method === 'GET' && path === '/app/community/feed') return await communityFeed(request, env);
+    if (method === 'GET' && path === '/app/community/profile') return await communityProfile(request, env);
+    if (method === 'GET' && path === '/app/community/search') return await communitySearch(request, env);
+    if (method === 'GET' && path === '/app/photo') return await appPhotoGet(request, env);
     if (method === 'GET' && path === '/app/buy-info') return await appBuyInfo(request, env);
     if (method === 'GET' && path === '/app/nutrition') return await appNutri(request, env);
     if (method === 'GET' && path === '/app/cycle') return await appCycleGet(request, env);
@@ -2320,6 +2564,7 @@ export async function onRequest(context) {
       if (path === '/app/share') return await appShare(request, env);
       if (path === '/admin/app-users') return await adminAppUsers(request, env);
       if (path === '/admin/analytics') return await adminAnalytics(request, env);
+      if (path === '/admin/reports') return await adminReports(request, env);
       if (path === '/admin/leads') return await adminLeads(request, env);
       if (path === '/admin/lead-del') return await adminLeadDel(request, env);
       if (path === '/admin/app-user') return await adminAppUser(request, env);
@@ -2331,6 +2576,10 @@ export async function onRequest(context) {
       if (path === '/app/community/friend') return await communityFriend(request, env);
       if (path === '/app/community/kudos') return await communityKudos(request, env);
       if (path === '/app/community/vis') return await communityVis(request, env);
+      if (path === '/app/community/profile') return await communityProfileSave(request, env);
+      if (path === '/app/community/report') return await communityReport(request, env);
+      if (path === '/app/photo-upload') return await appPhotoUpload(request, env);
+      if (path === '/app/photo-del') return await appPhotoDel(request, env);
       if (path === '/app/strava/sync') return await stravaSync(request, env);
       if (path === '/app/strava/disconnect') return await stravaDisconnect(request, env);
       if (path === '/app/logout') return await appLogout(request, env);

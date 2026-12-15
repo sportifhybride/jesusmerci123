@@ -317,8 +317,10 @@ function openDetail(id){
     h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(km,2)+'</b></div><div class="kv"><span>'+esc(t('r_time'))+'</span><b>'+durTxt(w.data.time_s)+'</b></div><div class="kv"><span>'+esc(t('r_pace'))+'</span><b>'+pace(w.data.time_s/km)+' '+esc(t('r_min_km'))+'</b></div>'+(w.data.elev!=null?'<div class="kv"><span>'+esc(t('r_elev'))+'</span><b>'+w.data.elev+' m</b></div>':'')+(w.data.hr?'<div class="kv"><span>'+esc(t('r_hr'))+'</span><b>'+w.data.hr+'</b></div>':'')+'</div>';
   }
   if(w.kind==='other'&&w.data)h+='<div class="card" style="padding:6px 14px"><div class="kv"><span>'+esc(t('sp_kcal'))+'</span><b>'+(w.data.kcal||0)+' kcal</b></div>'+(w.data.km?'<div class="kv"><span>'+esc(t('r_dist'))+'</span><b>'+nf(w.data.km,2)+' km</b></div>':'')+(w.data.elev?'<div class="kv"><span>'+esc(t('r_elev'))+'</span><b>'+nf(w.data.elev,0)+' m</b></div>':'')+'</div>';
+  if(window.HC_COMM&&window.HC_COMM.photoStrip)h+=window.HC_COMM.photoStrip(w.id,w.photos||[]);
   h+='<button class="btn danger" type="button" data-a="del">'+ic('trash',18)+esc(t('h_del'))+'</button>';
   d.sh.innerHTML=h;d.bg.onclick=d.close;
+  if(window.HC_COMM&&window.HC_COMM.bindStrip)window.HC_COMM.bindStrip(d.sh,function(){load().then(function(){d.close();openDetail(id)})});
   var armed=false;
   d.sh.onclick=function(e){
     if(e.target.closest('[data-x]'))return d.close();
